@@ -4,11 +4,14 @@ import path from "node:path";
 import ts from "typescript";
 import { typeScriptComments, replaceSourceRanges } from "./source-analysis.js";
 import { parsePythonSource, parsePhpTokens } from "./native-source-parser.js";
+import { REPORT_SCHEMA_VERSION } from "../core/operations/contracts.js";
+import { createSecretRedactor, redactReportStrings } from "./secret-redaction.js";
 import {
   collectPolyglotSourceFiles,
   detectLanguageFromFile,
   scanNonTsSlop,
-  stripNonTsComments
+  stripNonTsComments,
+  type SupportedLanguage
 } from "./polyglot-engine.js";
 
 export interface SlopIssue {
@@ -35,6 +38,85 @@ function stripCommentsFromText(sourceText: string, fileName: string): { readonly
   const sourceFile = ts.createSourceFile(fileName, sourceText, ts.ScriptTarget.Latest, true, fileName.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
   const ranges = typeScriptComments(sourceFile);
   return { cleanedText: replaceSourceRanges(sourceText, ranges), removedCount: ranges.length };
+}
+
+function planCommentEdit(content: string, file: string, language: SupportedLanguage): { readonly cleanedText: string; readonly removedCount: number } {
+  if (language === "typescript") {
+    const stripped = stripCommentsFromText(content, file);
+    const diagnostics = ts.transpileModule(stripped.cleanedText, {
+      fileName: file, reportDiagnostics: true,
+      compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, jsx: ts.JsxEmit.Preserve }
+    }).diagnostics ?? [];
+    if (diagnostics.some(diagnostic => diagnostic.category === ts.DiagnosticCategory.Error)) throw new Error("INVALID_SOURCE");
+    return stripped;
+  }
+  const stripped = stripNonTsComments(content, language);
+  if (language === "python" && parsePythonSource(content).canonicalAst !== parsePythonSource(stripped.cleanedText).canonicalAst) throw new Error("AUTOFIX_CHANGED_EXECUTABLE_SYNTAX");
+  if (language === "php") parsePhpTokens(stripped.cleanedText);
+  return stripped;
+}
+
+export interface DeslopPreviewChange {
+  readonly file: string;
+  readonly patch: string;
+  readonly applicable: boolean;
+  readonly redacted: boolean;
+}
+
+export interface DeslopPreviewReport {
+  readonly schemaVersion: typeof REPORT_SCHEMA_VERSION;
+  readonly passed: boolean;
+  readonly scannedFiles: number;
+  readonly proposedCommentCount: number;
+  readonly changes: readonly DeslopPreviewChange[];
+  readonly issues: readonly (SlopIssue | { readonly file: string; readonly line: number; readonly kind: "PATCH_REDACTED"; readonly description: string })[];
+}
+
+function unifiedPatch(file: string, before: string, after: string): string {
+  const oldLines = before.match(/[^\n]*\n|[^\n]+$/g) ?? [];
+  const newLines = after.match(/[^\n]*\n|[^\n]+$/g) ?? [];
+  let prefix = 0;
+  while (prefix < oldLines.length && prefix < newLines.length && oldLines[prefix] === newLines[prefix]) prefix++;
+  let suffix = 0;
+  while (suffix < oldLines.length - prefix && suffix < newLines.length - prefix && oldLines[oldLines.length - 1 - suffix] === newLines[newLines.length - 1 - suffix]) suffix++;
+  const start = Math.max(0, prefix - 3);
+  const oldEnd = oldLines.length - Math.max(0, suffix - 3);
+  const newEnd = newLines.length - Math.max(0, suffix - 3);
+  const quote = (name: string): string => /[\s"\\\x00-\x1f\x7f-\uffff]/.test(name) ? JSON.stringify(name) : name;
+  const line = (marker: string, value: string): string => marker + value + (value.endsWith("\n") ? "" : "\n\\ No newline at end of file\n");
+  let patch = "--- " + quote("a/" + file) + "\n+++ " + quote("b/" + file) + "\n@@ -" + (oldEnd === start ? start : start + 1) + "," + (oldEnd - start) + " +" + (newEnd === start ? start : start + 1) + "," + (newEnd - start) + " @@\n";
+  for (const value of oldLines.slice(start, prefix)) patch += line(" ", value);
+  for (const value of oldLines.slice(prefix, oldLines.length - suffix)) patch += line("-", value);
+  for (const value of newLines.slice(prefix, newLines.length - suffix)) patch += line("+", value);
+  for (const value of oldLines.slice(oldLines.length - suffix, oldEnd)) patch += line(" ", value);
+  return patch;
+}
+
+export function previewDeslop(rootDir: string = process.cwd()): DeslopPreviewReport {
+  const files = collectPolyglotSourceFiles(rootDir);
+  const changes: DeslopPreviewChange[] = [];
+  const issues: DeslopPreviewReport["issues"][number][] = [...runDeslopEngine(rootDir).issues];
+  const redact = createSecretRedactor();
+  let proposedCommentCount = 0;
+  for (const absolute of files) {
+    const file = path.relative(rootDir, absolute).split(path.sep).join("/");
+    const language = detectLanguageFromFile(absolute);
+    if (language === null) continue;
+    try {
+      const content = fs.readFileSync(absolute, "utf8");
+      const plan = planCommentEdit(content, file, language);
+      if (plan.cleanedText === content) continue;
+      const rawPatch = unifiedPatch(file, content, plan.cleanedText);
+      const patch = redact(rawPatch);
+      const redacted = patch !== rawPatch;
+      changes.push({ file: redact(file), patch, applicable: !redacted, redacted });
+      proposedCommentCount += plan.removedCount;
+      if (redacted) issues.push({ file, line: 1, kind: "PATCH_REDACTED", description: "The displayed patch contains redactions and cannot be applied." });
+    } catch {
+      if (!issues.some(issue => issue.file === file && issue.kind === "INVALID_SOURCE")) issues.push({ file, line: 1, kind: "INVALID_SOURCE", description: "Source parsing or autofix validation failed; no patch was generated." });
+    }
+  }
+  return redactReportStrings({ schemaVersion: REPORT_SCHEMA_VERSION, passed: issues.length === 0, scannedFiles: files.length, proposedCommentCount, changes, issues });
 }
 
 function isTrivialPassThroughFunction(node: ts.FunctionDeclaration): boolean {
@@ -79,13 +161,9 @@ export function runDeslopEngine(
 
     if (lang === "typescript") {
       if (autoFixComments) {
-        const stripped = stripCommentsFromText(content, relPath);
-        const diagnostics = ts.transpileModule(stripped.cleanedText, {
-          fileName: relPath,
-          reportDiagnostics: true,
-          compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, jsx: ts.JsxEmit.Preserve }
-        }).diagnostics ?? [];
-        if (diagnostics.some(diagnostic => diagnostic.category === ts.DiagnosticCategory.Error)) {
+        let stripped: ReturnType<typeof planCommentEdit>;
+        try { stripped = planCommentEdit(content, relPath, lang); }
+        catch {
           issues.push({ file: relPath, line: 1, kind: "INVALID_SOURCE", description: "Autofix refused because the resulting source has syntax errors." });
           continue;
         }
@@ -145,10 +223,8 @@ export function runDeslopEngine(
     } else if (lang === "python" || lang === "go" || lang === "php") {
       try {
         if (autoFixComments) {
-          const stripped = stripNonTsComments(content, lang);
+          const stripped = planCommentEdit(content, relPath, lang);
           if (stripped.removedCount > 0) {
-            if (lang === "python" && parsePythonSource(content).canonicalAst !== parsePythonSource(stripped.cleanedText).canonicalAst) throw new Error("AUTOFIX_CHANGED_EXECUTABLE_SYNTAX");
-            if (lang === "php") parsePhpTokens(stripped.cleanedText);
             fs.writeFileSync(absPath, stripped.cleanedText, "utf8");
             content = stripped.cleanedText;
             cleanedCommentCount += stripped.removedCount;
@@ -177,18 +253,38 @@ export function runDeslopEngine(
   };
 }
 
-if (isDirectExecution(import.meta.url)) {
-  const fix = process.argv.includes("--fix");
-  const report = runDeslopEngine(process.cwd(), fix);
+export function parseDeslopMode(args: readonly string[]): "scan" | "fix" | "preview" {
+  if (args.some(flag => flag !== "--fix" && flag !== "--preview") || new Set(args).size !== args.length || args.length > 1) throw new Error("INVALID_DESLOP_ARGUMENTS");
+  return args.includes("--preview") ? "preview" : args.includes("--fix") ? "fix" : "scan";
+}
+
+function runDeslopCli(): void {
+  const mode = parseDeslopMode(process.argv.slice(2));
+  if (mode === "preview") {
+    const preview = previewDeslop();
+    process.stdout.write(preview.changes.map(change => change.patch).join(""));
+    for (const issue of preview.issues) console.error(createSecretRedactor()("[" + issue.kind + "] " + issue.file + ": " + issue.description));
+    if (!preview.passed) process.exitCode = 1;
+    return;
+  }
+  const report = runDeslopEngine(process.cwd(), mode === "fix");
   if (report.cleanedCommentCount > 0) {
     console.log(`🧹 Auto-cleaned ${report.cleanedCommentCount} comment block(s).`);
   }
   if (!report.passed) {
     console.error(`❌ Deslop Engine found ${report.issues.length} slop pattern(s):`);
     for (const issue of report.issues) {
-      console.error(`  [${issue.kind}] ${issue.file}:${issue.line} — ${issue.description}`);
+      console.error(createSecretRedactor()(`  [${issue.kind}] ${issue.file}:${issue.line} — ${issue.description}`));
     }
     process.exit(1);
   }
   console.log(`✅ Deslop Engine passed (${report.scannedFiles} files verified clean of slop).`);
+}
+
+if (isDirectExecution(import.meta.url)) {
+  try { runDeslopCli(); }
+  catch (error: unknown) {
+    console.error(createSecretRedactor()(error instanceof Error ? error.message : "Deslop failed."));
+    process.exitCode = 1;
+  }
 }

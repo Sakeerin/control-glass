@@ -1,6 +1,6 @@
 # Verification contract and migration
 
-`control-glass verify` and `control_glass_verify_gates` execute the same seven-stage pipeline. The library returns evidence instead of terminating its host process. The CLI sets a failing exit status when evidence is unsuccessful, and MCP returns `isError: true`.
+`control-glass verify` and `control_glass_verify_gates` execute the same seven-stage pipeline. The library returns evidence instead of terminating its host process. The CLI sets a failing exit status when evidence is unsuccessful, and MCP returns `isError: true`. Each run now carries a UUID `runId` and `schemaVersion`, with full retained history and an optional single-document `verify --json` output. See [operational tools](07-operational-tools.md) for preflight, preview, history and migration behavior.
 
 ## Required checks fail closed
 

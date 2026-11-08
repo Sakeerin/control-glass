@@ -3,7 +3,10 @@ import { z } from "zod";
 import { buildDependencyGraph } from "./auto-mapper.js";
 import { runPerformanceBenchmark } from "./bench.js";
 import { runControlGlass } from "./control-glass.js";
-import { runDeslopEngine } from "./deslop.js";
+import { runDeslopEngine, previewDeslop } from "./deslop.js";
+import { runDoctor } from "./doctor.js";
+import { listEvidenceHistory, readEvidenceRun } from "./evidence-history.js";
+import { createRunId } from "../core/operations/contracts.js";
 import { analyzeDiffAndTier } from "./diff-reviewer.js";
 import { detectProjectLanguages } from "./polyglot-engine.js";
 import { isDirectExecution } from "./runtime.js";
@@ -24,13 +27,16 @@ export interface JsonRpcResponse {
 const RequestSchema = z.object({ jsonrpc: z.literal("2.0"), id: z.union([z.string(), z.number(), z.null()]).optional(), method: z.string(), params: z.record(z.unknown()).optional() });
 const EmptyArguments = z.object({}).strict();
 const DiffArguments = z.object({ baseRef: z.string().min(1).optional(), headRef: z.string().min(1).optional() }).strict();
-const DeslopArguments = z.object({ fix: z.boolean().default(false) }).strict();
+const DeslopArguments = z.object({ fix: z.boolean().default(false), preview: z.boolean().default(false) }).strict().refine(args => !args.fix || !args.preview);
+const HistoryArguments = z.object({ limit: z.number().int().min(1).max(100).optional(), runId: z.string().refine(value => createRunId(value).ok).optional() }).strict().refine(args => args.limit === undefined || args.runId === undefined);
 const DIFF_INPUT_SCHEMA = { type: "object", properties: { baseRef: { type: "string" }, headRef: { type: "string" } }, additionalProperties: false } as const;
 const EMPTY_INPUT_SCHEMA = { type: "object", properties: {}, additionalProperties: false } as const;
 export const CONTROL_GLASS_MCP_TOOLS = [
   { name: "control_glass_verify_gates", description: "Runs the complete seven-gate CLI verification pipeline, including configured static checks and tests.", inputSchema: DIFF_INPUT_SCHEMA },
   { name: "control_glass_map_dependencies", description: "Builds the project dependency and export graph.", inputSchema: EMPTY_INPUT_SCHEMA },
-  { name: "control_glass_deslop", description: "Scans source and optionally replaces comment trivia while preserving executable tokens.", inputSchema: { type: "object", properties: { fix: { type: "boolean" } }, additionalProperties: false } },
+  { name: "control_glass_deslop", description: "Scans source; preview returns a validated patch, fix applies cleanup. Preview and fix are mutually exclusive.", inputSchema: { type: "object", properties: { fix: { type: "boolean" }, preview: { type: "boolean" } }, additionalProperties: false } },
+  { name: "control_glass_doctor", description: "Read-only runtime, parser and tool diagnosis. Does not run configured project scripts or install packages.", inputSchema: EMPTY_INPUT_SCHEMA },
+  { name: "control_glass_evidence_history", description: "Read-only evidence history; list newest runs or retrieve a complete run. A retrieved failed run is a successful read.", inputSchema: { type: "object", properties: { limit: { type: "integer", minimum: 1, maximum: 100 }, runId: { type: "string", format: "uuid", pattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$" } }, additionalProperties: false } },
   { name: "control_glass_diff_tier", description: "Classifies the complete requested diff. Classification alone does not approve a merge.", inputSchema: DIFF_INPUT_SCHEMA },
   { name: "control_glass_bench", description: "Runs runtime and memory benchmarks.", inputSchema: EMPTY_INPUT_SCHEMA },
   { name: "control_glass_detect_languages", description: "Detects project source languages.", inputSchema: EMPTY_INPUT_SCHEMA }
@@ -52,7 +58,7 @@ export function handleMcpRequest(req: JsonRpcRequest, rootDir: string = process.
   if (!call.success) return failure(id, -32602, "Invalid tool call parameters.");
   const name = call.data.name;
   if (!CONTROL_GLASS_MCP_TOOLS.some(tool => tool.name === name)) return failure(id, -32601, "Unknown Control Glass tool.");
-  const schema = name === "control_glass_deslop" ? DeslopArguments : name === "control_glass_verify_gates" || name === "control_glass_diff_tier" ? DiffArguments : EmptyArguments;
+  const schema = name === "control_glass_deslop" ? DeslopArguments : name === "control_glass_evidence_history" ? HistoryArguments : name === "control_glass_verify_gates" || name === "control_glass_diff_tier" ? DiffArguments : EmptyArguments;
   if (!schema.safeParse(call.data.arguments).success) return failure(id, -32602, "Invalid tool arguments.");
   let payload: unknown;
   let isError = false;
@@ -73,9 +79,29 @@ export function handleMcpRequest(req: JsonRpcRequest, rootDir: string = process.
         break;
       }
       case "control_glass_deslop": {
-        const report = runDeslopEngine(rootDir, DeslopArguments.parse(call.data.arguments).fix);
+        const args = DeslopArguments.parse(call.data.arguments);
+        const report = args.preview ? previewDeslop(rootDir) : runDeslopEngine(rootDir, args.fix);
         payload = report;
         isError = !report.passed;
+        break;
+      }
+      case "control_glass_doctor": {
+        const report = runDoctor(rootDir);
+        payload = report;
+        isError = !report.ready;
+        break;
+      }
+      case "control_glass_evidence_history": {
+        const args = HistoryArguments.parse(call.data.arguments);
+        if (args.runId !== undefined) {
+          const parsed = createRunId(args.runId);
+          if (!parsed.ok) return failure(id, -32602, "Invalid run ID.");
+          payload = readEvidenceRun(rootDir, parsed.value);
+        } else {
+          const report = listEvidenceHistory(rootDir, args.limit === undefined ? {} : { limit: args.limit });
+          payload = report;
+          isError = !report.passed;
+        }
         break;
       }
       case "control_glass_map_dependencies": payload = buildDependencyGraph(rootDir); break;

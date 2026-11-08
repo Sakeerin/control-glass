@@ -1,0 +1,43 @@
+import { z } from "zod";
+import { createRunId, REPORT_SCHEMA_VERSION } from "../core/operations/contracts.js";
+import type { EmpiricalEvidenceArtifact } from "./control-glass.js";
+
+const count = z.number().int().nonnegative();
+const strings = z.array(z.string());
+const status = z.enum(["passed", "failed", "skipped", "error"]);
+const tier = z.enum(["Tier 0", "Tier 1", "Tier 2"]);
+const command = z.object({ command: z.string(), passed: z.boolean(), status, output: z.string(), stdout: z.string(), stderr: z.string(), exitCode: z.number().int().nullable(), durationMs: count });
+const commandGate = z.object({ passed: z.boolean(), status, output: z.string(), commands: z.array(command) });
+const lint = z.object({ file: z.string(), line: count, ruleId: z.enum(["DUNE_NO_COMMENTS", "DUNE_NO_LINTER_SUPPRESSION", "DUNE_BOUNDARY_VIOLATION", "DUNE_NO_EXPLICIT_ANY", "DUNE_NO_TYPE_ASSERTION_ESCAPE", "DUNE_NO_CONSOLE_IN_DOMAIN", "DUNE_PHP_STRICT_TYPES_REQUIRED", "DUNE_INVALID_CONFIGURATION", "DUNE_INVALID_SYNTAX"]), message: z.string() });
+const slop = z.object({ file: z.string(), line: count, kind: z.enum(["COMMENT_SLOP", "EMPTY_CATCH_BLOCK", "TRIVIAL_PASS_THROUGH_WRAPPER", "DEBUG_LEFTOVER", "SWALLOWED_ERROR_RESULT", "INVALID_SOURCE"]), description: z.string() });
+const safety = z.object({ file: z.string(), line: count, category: z.enum(["SECRET_LEAK", "DESTRUCTIVE_COMMAND", "UNSAFE_EXECUTION", "INVALID_TEXT_ENCODING"]), detail: z.string() });
+const evidence = z.object({
+  schemaVersion: z.literal(REPORT_SCHEMA_VERSION),
+  runId: z.string().transform((value, context) => {
+    const parsed = createRunId(value);
+    if (parsed.ok) return parsed.value;
+    context.addIssue({ code: z.ZodIssueCode.custom, message: "INVALID_RUN_ID" });
+    return z.NEVER;
+  }),
+  timestamp: z.string().datetime(), durationMs: count,
+  detectedLanguages: z.array(z.enum(["typescript", "python", "go", "php"])),
+  overallPassed: z.boolean(), errors: strings,
+  gates: z.object({
+    typecheck: commandGate,
+    duneAstLinter: z.object({ passed: z.boolean(), checkedFiles: count, violations: z.array(lint), violationCount: count }),
+    deslopEngine: z.object({ passed: z.boolean(), scannedFiles: count, cleanedCommentCount: count, issues: z.array(slop), issueCount: count }),
+    safetyAndSecretGate: z.object({ passed: z.boolean(), scannedFiles: count, findings: z.array(safety), findingCount: count }),
+    tddContractLock: z.object({ passed: z.boolean(), violations: strings }),
+    unitAndContractTests: commandGate.extend({ summary: z.string() })
+  }),
+  provenance: z.object({ gitHead: z.string().nullable(), sourceTreeHash: z.string(), nodeVersion: z.string(), toolVersion: z.string() }),
+  dependencyGraphSummary: z.object({ totalMappedFiles: count, unresolvedImportCount: count }),
+  phase3Orchestration: z.object({ changedFiles: strings, impactedFeatures: z.array(z.object({ id: z.string(), name: z.string(), tier, riskReason: z.string() })), recommendedTier: tier, routingDecision: z.string(), status: z.enum(["known", "unavailable"]), errors: strings })
+});
+
+export function parseEvidence(value: unknown): EmpiricalEvidenceArtifact {
+  const parsed = evidence.parse(value);
+  const gates = parsed.gates;
+  if (gates.duneAstLinter.violationCount !== gates.duneAstLinter.violations.length || gates.deslopEngine.issueCount !== gates.deslopEngine.issues.length || gates.safetyAndSecretGate.findingCount !== gates.safetyAndSecretGate.findings.length) throw new Error("INVALID_EVIDENCE_COUNTS");
+  return parsed;
+}

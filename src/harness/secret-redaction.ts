@@ -14,7 +14,18 @@ export function createSecretRedactor(env: NodeJS.ProcessEnv = process.env): (tex
 
 export function redactedJson(value: unknown): string {
   const redact = createSecretRedactor();
-  return JSON.stringify(value, (key, item: unknown) => typeof item === "string" && !["status", "ruleId", "category", "kind", "language", "recommendedTier"].includes(key) ? redact(item) : item, 2);
+  const languageArrays = new WeakSet<object>();
+  return JSON.stringify(value, function (this: unknown, key, item: unknown) {
+    if (key === "detectedLanguages" && Array.isArray(item) && item.every(language => typeof language === "string" && ["typescript", "python", "go", "php"].includes(language))) languageArrays.add(item);
+    if (Array.isArray(this) && languageArrays.has(this)) return item;
+    if (typeof item !== "string") return item;
+    if (["status", "ruleId", "category", "kind", "language", "tier", "recommendedTier"].includes(key)) return item;
+    if (key === "runId" && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(item)) return item;
+    if (["sourceTreeHash", "gitHead"].includes(key) && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(item)) return item;
+    if (["schemaVersion", "nodeVersion", "toolVersion"].includes(key) && /^v?\d+\.\d+\.\d+$/.test(item)) return item;
+    if (["timestamp", "generatedAt"].includes(key) && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(item)) return item;
+    return redact(item);
+  }, 2);
 }
 
 export function redactReportStrings<T>(report: T): T {

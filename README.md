@@ -28,6 +28,21 @@ npx control-glass init --lang all      # สร้างครบทุกภา
 
 ---
 
+## ตรวจความพร้อม ดู patch และเชื่อมต่อ evidence
+
+```bash
+npx control-glass doctor
+npx control-glass doctor --json
+npx control-glass deslop --preview
+npx control-glass verify --json
+npx control-glass history --limit 10 --json
+npx control-glass history --run <runId> --json
+```
+
+`doctor` ตรวจ runtime, parser, Git, test lock และเครื่องมือที่ต้องใช้ตาม config โดยไม่ติดตั้งแพ็กเกจหรือรันสคริปต์ของโปรเจค ส่วน `deslop --preview` แสดง unified patch จากแผนแก้ไขเดียวกับ `--fix` โดยไม่เขียนไฟล์ หาก patch ต้องปกปิด secret จะระบุว่าใช้ apply ไม่ได้และจบด้วย exit code 1
+
+ทุกการ verify มี `schemaVersion` และ `runId` แบบ UUID พร้อมเก็บรายงานทั้งผลผ่านและไม่ผ่านใน `.control-glass/evidence/<runId>.json` และ `.control-glass/evidence-latest.json` คำสั่ง `verify --json` ส่ง JSON เพียงเอกสารเดียวออก stdout และใช้ exit code 0 เมื่อผ่าน หรือ 1 เมื่อไม่ผ่าน รายละเอียด CLI, library และ MCP อยู่ใน [คู่มือการใช้งาน](docs/guide/07-operational-tools.md)
+
 ## 🌐 รองรับ AI ทุกค่ายแบบ Universal (Multi-Vendor AI Support)
 
 ไม่ว่าผู้พัฒนาจะใช้ AI ค่ายไหน `control-glass` สามารถเชื่อมต่อและบังคับใช้มาตรฐานเดียวกันทั้งหมดผ่าน 3 กลไก:

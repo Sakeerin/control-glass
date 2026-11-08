@@ -93,3 +93,7 @@ export {
   POLYGLOT_CONTRACT_TEMPLATES
 } from "./harness/polyglot-engine.js";
 export { initControlGlassProject } from "./harness/cli.js";
+export { createRunId, REPORT_SCHEMA_VERSION, type RunId } from "./core/operations/contracts.js";
+export { runDoctor, type DoctorCheck, type DoctorReport } from "./harness/doctor.js";
+export { previewDeslop, type DeslopPreviewChange, type DeslopPreviewReport } from "./harness/deslop.js";
+export { listEvidenceHistory, readEvidenceRun, type EvidenceHistoryOptions, type EvidenceHistoryEntry, type EvidenceHistoryReport } from "./harness/evidence-history.js";

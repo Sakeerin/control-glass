@@ -2,7 +2,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import { isDirectExecution } from "./runtime.js";
-import { createSecretRedactor } from "./secret-redaction.js";
+import { createSecretRedactor, redactedJson } from "./secret-redaction.js";
+import { createRunId, REPORT_SCHEMA_VERSION } from "../core/operations/contracts.js";
+import { runDoctor } from "./doctor.js";
+import { listEvidenceHistory, readEvidenceRun } from "./evidence-history.js";
 import {
   buildVendorRequestPayload,
   createVendorModelConfig,
@@ -11,7 +14,7 @@ import {
 import { buildDependencyGraph } from "./auto-mapper.js";
 import { runPerformanceBenchmark } from "./bench.js";
 import { runControlGlass } from "./control-glass.js";
-import { runDeslopEngine } from "./deslop.js";
+import { runDeslopEngine, previewDeslop, parseDeslopMode } from "./deslop.js";
 import { analyzeDiffAndTier, type DiffOptions } from "./diff-reviewer.js";
 import { runDuneLinter } from "./dune-linter.js";
 import { installGitAndCiHooks } from "./hook-installer.js";
@@ -161,9 +164,11 @@ Commands:
   sync-vendors    Generate instruction files & slash commands for Claude, OpenAI, Cursor, Copilot, Windsurf & MCP
   mcp             Start the Control Glass MCP (Model Context Protocol) stdio server for any AI client
   vendors         Inspect supported AI vendor adapters (Anthropic Claude, OpenAI, Gemini, Ollama/OpenRouter)
-  verify          Run full verification and emit evidence (--base <ref> --head <ref>)
+  doctor          Check runtimes, parsers, Git, locks and configured tools without running project scripts (--json)
+  verify          Run full verification and retain evidence (--base <ref> --head <ref> --json)
+  history         List evidence (--limit 1..100) or read a run (--run <runId>); supports --json
   lint            Run Polyglot Dune AST Linter (No-Comment, Boundary Lock, No-Any, No-Console, Strict-Types)
-  deslop [--fix]  Detect & strip AI slop (comments, empty catch blocks, swallowed errors, leftover debuggers)
+  deslop          Detect AI slop; --preview shows a validated patch, --fix applies comment cleanup
   map             Auto-generate Polyglot AST Dependency & Export Graph (.control-glass/dependency-graph.json)
   bench           Run empirical performance & V8 heap memory hill-climbing benchmark
   safety          Run Phase 2 Safety & Secret Gate (API key leak & destructive command blocker)
@@ -176,6 +181,25 @@ Commands:
 
 function reportCliError(message: string): void {
   console.error(createSecretRedactor()(message));
+}
+
+function parseReportArguments(args: readonly string[], valuedFlags: readonly string[] = []): { readonly json: boolean; readonly values: Readonly<Record<string, string>> } {
+  const values: Record<string, string> = {};
+  let json = false;
+  for (let index = 0; index < args.length; index++) {
+    const flag = args[index];
+    if (flag === "--json") {
+      if (json) throw new Error("REPEATED_ARGUMENT: --json");
+      json = true;
+    } else {
+      if (flag === undefined || !valuedFlags.includes(flag)) throw new Error("UNKNOWN_ARGUMENT: " + flag);
+      if (values[flag] !== undefined) throw new Error("REPEATED_ARGUMENT: " + flag);
+      const value = args[++index];
+      if (!value || !value.trim() || value.startsWith("-")) throw new Error("MISSING_ARGUMENT_VALUE: " + flag);
+      values[flag] = value;
+    }
+  }
+  return { json, values };
 }
 
 function runCli(): void {
@@ -231,8 +255,45 @@ function runCli(): void {
       break;
     }
     case "verify": {
-      const report = runControlGlass(cwd, parseDiffArguments(process.argv.slice(3)));
+      const args = parseReportArguments(process.argv.slice(3), ["--base", "--head"]);
+      const baseRef = args.values["--base"];
+      const headRef = args.values["--head"];
+      const report = runControlGlass(cwd, { silent: args.json, ...(baseRef === undefined ? {} : { baseRef }), ...(headRef === undefined ? {} : { headRef }) });
+      if (args.json) console.log(redactedJson(report));
       if (!report.overallPassed) process.exitCode = 1;
+      break;
+    }
+    case "doctor": {
+      const args = parseReportArguments(process.argv.slice(3));
+      const report = runDoctor(cwd);
+      if (args.json) console.log(redactedJson(report));
+      else {
+        console.log("Control Glass doctor: " + (report.ready ? "READY" : "NEEDS ATTENTION"));
+        for (const check of report.checks) console.log("  " + check.id + ": " + check.status + " — " + check.detail + (check.status !== "passed" && check.remediation ? " " + check.remediation : ""));
+      }
+      if (!report.ready) process.exitCode = 1;
+      break;
+    }
+    case "history": {
+      const args = parseReportArguments(process.argv.slice(3), ["--run", "--limit"]);
+      const selected = args.values["--run"];
+      const limit = args.values["--limit"];
+      if (selected !== undefined && limit !== undefined) throw new Error("CONFLICTING_HISTORY_ARGUMENTS");
+      if (selected !== undefined) {
+        const parsed = createRunId(selected);
+        if (!parsed.ok) throw new Error("INVALID_RUN_ID");
+        console.log(redactedJson(readEvidenceRun(cwd, parsed.value)));
+      } else {
+        if (limit !== undefined && !/^\d+$/.test(limit)) throw new Error("INVALID_HISTORY_LIMIT");
+        const report = listEvidenceHistory(cwd, limit === undefined ? {} : { limit: Number(limit) });
+        if (args.json) console.log(redactedJson(report));
+        else {
+          for (const run of report.runs) console.log(run.timestamp + " " + run.runId + " " + (run.overallPassed ? "PASS" : "FAIL"));
+          for (const issue of report.issues) reportCliError(issue.code + ": " + issue.file);
+          if (report.runs.length === 0 && report.passed) console.log("No recorded evidence runs.");
+        }
+        if (!report.passed) process.exitCode = 1;
+      }
       break;
     }
     case "lint": {
@@ -247,8 +308,15 @@ function runCli(): void {
       break;
     }
     case "deslop": {
-      const fix = process.argv.includes("--fix");
-      const res = runDeslopEngine(cwd, fix);
+      const mode = parseDeslopMode(process.argv.slice(3));
+      if (mode === "preview") {
+        const report = previewDeslop(cwd);
+        process.stdout.write(report.changes.map(change => change.patch).join(""));
+        for (const issue of report.issues) reportCliError("[" + issue.kind + "] " + issue.file + ": " + issue.description);
+        if (!report.passed) process.exitCode = 1;
+        break;
+      }
+      const res = runDeslopEngine(cwd, mode === "fix");
       if (res.cleanedCommentCount > 0) {
         console.log(`🧹 Auto-cleaned ${res.cleanedCommentCount} comment block(s).`);
       }
@@ -330,7 +398,9 @@ function runCli(): void {
 if (isDirectExecution(import.meta.url)) {
   try { runCli(); }
   catch (error: unknown) {
-    reportCliError(error instanceof Error ? error.message : "CLI execution failed.");
+    const message = error instanceof Error ? error.message : "CLI execution failed.";
+    if (["verify", "doctor", "history"].includes(process.argv[2] ?? "verify") && process.argv.slice(3).includes("--json")) console.log(redactedJson({ schemaVersion: REPORT_SCHEMA_VERSION, overallPassed: false, error: { code: "CLI_ERROR", message } }));
+    else reportCliError(message);
     process.exitCode = 1;
   }
 }

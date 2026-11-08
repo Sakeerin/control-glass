@@ -44,7 +44,9 @@ Add this to your client's `mcp_config.json` or `claude_desktop_config.json`:
 ### Exposed MCP Native Tools:
 - `control_glass_verify_gates` — Runs the complete CLI pipeline, including configured static checks, Deslop, safety, trusted TDD locks, tests, and diff classification.
 - `control_glass_map_dependencies` — Builds the AST Dependency & Export Graph (`.control-glass/dependency-graph.json`).
-- `control_glass_deslop` — Scans and strips AI comment slop and empty catch blocks.
+- `control_glass_deslop` — Scans slop; `preview: true` returns a validated comment-cleanup patch and `fix: true` applies cleanup. The two options are mutually exclusive.
+- `control_glass_doctor` — Diagnoses runtime, parser and tool readiness without executing project scripts.
+- `control_glass_evidence_history` — Lists recorded runs or retrieves complete evidence by validated run ID.
 - `control_glass_diff_tier` — Computes blast radius and returns `Tier 0`, `Tier 1`, or `Tier 2`.
 - `control_glass_bench` — Runs empirical ops/sec and V8 heap benchmarks.
 

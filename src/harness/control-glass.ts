@@ -14,7 +14,8 @@ import { loadCommandConfig } from "./project-config.js";
 import { collectProvenanceFiles } from "./file-inventory.js";
 import { isDirectExecution, readGit } from "./runtime.js";
 import { createSecretRedactor, redactReportStrings } from "./secret-redaction.js";
-import { writeJsonArtifact } from "./artifact-writer.js";
+import { persistEvidence } from "./evidence-history.js";
+import { createRunId, REPORT_SCHEMA_VERSION, type RunId } from "../core/operations/contracts.js";
 
 export type GateStatus = "passed" | "failed" | "skipped" | "error";
 export interface CommandExecution {
@@ -39,6 +40,8 @@ export interface PolyglotGateCommands {
   readonly testCommands: readonly string[];
 }
 export interface EmpiricalEvidenceArtifact {
+  readonly schemaVersion: typeof REPORT_SCHEMA_VERSION;
+  readonly runId: RunId;
   readonly timestamp: string;
   readonly durationMs: number;
   readonly detectedLanguages: readonly SupportedLanguage[];
@@ -114,6 +117,8 @@ function hashProjectSource(rootDir: string): string {
 
 export function runControlGlass(rootDir: string = process.cwd(), options: ControlGlassOptions = {}): EmpiricalEvidenceArtifact {
   const started = performance.now();
+  const runId = createRunId(crypto.randomUUID());
+  if (!runId.ok) throw new Error("INVALID_RUN_ID");
   const errors: string[] = [];
   const initialSourceHash = attempt(() => hashProjectSource(rootDir), "unavailable", errors, "Initial source provenance");
   const config = attempt(() => loadCommandConfig(rootDir), { timeoutMs: 120_000 }, errors, "configuration");
@@ -133,14 +138,14 @@ export function runControlGlass(rootDir: string = process.cwd(), options: Contro
   const diff = analyzeDiffAndTier(rootDir, undefined, { ...options, gatesPassed });
   const head = readGit(rootDir, ["rev-parse", "--verify", "HEAD"]);
   const artifact: EmpiricalEvidenceArtifact = redactReportStrings({
+    schemaVersion: REPORT_SCHEMA_VERSION, runId: runId.value,
     timestamp: new Date().toISOString(), durationMs: Math.round(performance.now() - started), detectedLanguages,
     overallPassed: gatesPassed && diff.status === "known" && errors.length === 0, errors,
     gates: { typecheck, duneAstLinter: { ...dune, violationCount: dune.violations.length }, deslopEngine: { ...deslop, issueCount: deslop.issues.length }, safetyAndSecretGate: { ...safety, findingCount: safety.findings.length }, tddContractLock: tdd, unitAndContractTests: { ...tests, summary: tests.passed ? "All configured test commands passed." : tests.output } },
     provenance: { gitHead: head.ok ? head.value.trim() : null, sourceTreeHash, nodeVersion: process.version, toolVersion: "3.0.0" },
     dependencyGraphSummary: { totalMappedFiles: graph.totalFiles, unresolvedImportCount: graph.unresolvedImports.length }, phase3Orchestration: diff
   });
-  const evidencePath = path.join(rootDir, ".control-glass/evidence-latest.json");
-  writeJsonArtifact(evidencePath, artifact);
+  persistEvidence(rootDir, artifact);
   if (!options.silent) {
     for (const [name, result] of Object.entries(artifact.gates)) console.log(name + ": " + (result.passed ? "PASS" : "FAIL"));
     console.log("Review: " + diff.recommendedTier + " — " + diff.routingDecision);
