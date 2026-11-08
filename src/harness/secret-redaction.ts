@@ -4,12 +4,11 @@ export function createSecretRedactor(env: NodeJS.ProcessEnv = process.env): (tex
   const values = [...new Set(Object.entries(env)
     .filter(([name, value]) => /(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL)/i.test(name) && value !== undefined && value.trim().length > 0)
     .flatMap(([, value]) => value === undefined ? [] : [value, value.trim(), JSON.stringify(value).slice(1, -1)]))].sort((left, right) => right.length - left.length);
-  return text => {
-    let result = text.replace(new RegExp(PRIVATE_KEY_BLOCK_PATTERN.source, "g"), "[REDACTED]")
-      .replace(new RegExp(SECRET_TOKEN_PATTERN.source, "g"), "[REDACTED]");
-    for (const value of values) result = result.split(value).join("[REDACTED]");
-    return result;
-  };
+  const escape = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const marker = "[REDACTED]";
+  const alternatives = [PRIVATE_KEY_BLOCK_PATTERN.source, ...values.filter(value => !marker.startsWith(value)).map(escape), "\\[REDACTED\\]", ...values.filter(value => marker.startsWith(value)).map(escape), SECRET_TOKEN_PATTERN.source];
+  const pattern = new RegExp(alternatives.map(alternative => "(?:" + alternative + ")").join("|"), "g");
+  return text => text.replace(pattern, "[REDACTED]");
 }
 
 export function redactedJson(value: unknown): string {
