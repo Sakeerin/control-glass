@@ -35,13 +35,19 @@ export function assessUiChange(rootDir: string, file: string, context: UiDiffCon
   const absolute = path.resolve(rootDir, file);
   const relative = path.relative(path.resolve(rootDir), absolute);
   if (relative.startsWith("..") || path.isAbsolute(relative)) return "unavailable";
-  const modeChanges = readGit(rootDir, ["diff", "--summary", context.baseRef, ...(context.headRef === undefined ? [] : [context.headRef]), "--", file]);
+  let baseRef = context.baseRef;
+  if (context.headRef !== undefined) {
+    const mergeBase = readGit(rootDir, ["merge-base", baseRef, context.headRef]);
+    if (!mergeBase.ok) return "unavailable";
+    baseRef = mergeBase.value.trim();
+  }
+  const modeChanges = readGit(rootDir, ["diff", "--summary", baseRef, ...(context.headRef === undefined ? [] : [context.headRef]), "--", file]);
   if (!modeChanges.ok || modeChanges.value.trim().length > 0) return "logic";
   if (context.headRef !== undefined && context.workingFiles.includes(file)) {
     const workingModes = readGit(rootDir, ["diff", "--summary", "HEAD", "--", file]);
     if (!workingModes.ok || workingModes.value.trim().length > 0) return "logic";
   }
-  const before = readGit(rootDir, ["show", context.baseRef + ":" + file]);
+  const before = readGit(rootDir, ["show", baseRef + ":" + file]);
   if (!before.ok) return "logic";
   const versions: string[] = [before.value];
   if (context.headRef !== undefined) {

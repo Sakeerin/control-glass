@@ -58,6 +58,8 @@
         "src/harness/module-references.ts",
         "src/harness/native-source-parser.ts",
         "src/harness/secret-redaction.ts",
+        "src/harness/secret-patterns.ts",
+        "src/harness/artifact-writer.ts",
         "src/harness/text-decoder.ts"
       ],
       "contracts": [
@@ -65,6 +67,7 @@
       ],
       "tests": [
         "tests/harness-guardrails.spec.ts",
+        "tests/runtime-hardening.spec.ts",
         "tests/verification-inputs.spec.ts",
         "tests/audit-hardening.spec.ts",
         "tests/provenance-coverage.spec.ts",
@@ -91,6 +94,7 @@
       ],
       "tests": [
         "tests/multi-vendor.spec.ts",
+        "tests/runtime-hardening.spec.ts",
         "tests/verification-inputs.spec.ts",
         "tests/analysis-regressions.spec.ts",
         "tests/control-regressions.spec.ts",
@@ -113,6 +117,7 @@
       ],
       "tests": [
         "tests/polyglot-engine.spec.ts",
+        "tests/runtime-hardening.spec.ts",
         "tests/verification-inputs.spec.ts",
         "tests/audit-hardening.spec.ts",
         "tests/polyglot-contracts.spec.ts",

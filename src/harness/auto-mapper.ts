@@ -4,6 +4,7 @@ import path from "node:path";
 import ts from "typescript";
 import { loadCompilerOptions, resolveProjectImport } from "./module-resolver.js";
 import { collectModuleReferences } from "./module-references.js";
+import { writeJsonArtifact } from "./artifact-writer.js";
 import {
   collectPolyglotSourceFiles,
   detectLanguageFromFile,
@@ -160,8 +161,7 @@ export function buildDependencyGraph(rootDir: string = process.cwd()): Dependenc
   };
 
   const outPath = path.join(rootDir, ".control-glass", "dependency-graph.json");
-  fs.mkdirSync(path.dirname(outPath), { recursive: true });
-  fs.writeFileSync(outPath, JSON.stringify(artifact, null, 2) + "\n", "utf8");
+  writeJsonArtifact(outPath, artifact);
 
   return artifact;
 }

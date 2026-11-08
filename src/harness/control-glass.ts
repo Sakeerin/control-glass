@@ -1,4 +1,4 @@
-import { execSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -14,6 +14,7 @@ import { loadCommandConfig } from "./project-config.js";
 import { collectProvenanceFiles } from "./file-inventory.js";
 import { isDirectExecution, readGit } from "./runtime.js";
 import { createSecretRedactor, redactReportStrings } from "./secret-redaction.js";
+import { writeJsonArtifact } from "./artifact-writer.js";
 
 export type GateStatus = "passed" | "failed" | "skipped" | "error";
 export interface CommandExecution {
@@ -21,6 +22,9 @@ export interface CommandExecution {
   readonly passed: boolean;
   readonly status: GateStatus;
   readonly output: string;
+  readonly stdout: string;
+  readonly stderr: string;
+  readonly exitCode: number | null;
   readonly durationMs: number;
 }
 export interface CommandGateResult {
@@ -79,11 +83,15 @@ function runCommands(rootDir: string, commands: readonly string[], timeoutMs: nu
   for (const command of commands) {
     const started = performance.now();
     try {
-      const output = execSync(command, { cwd: rootDir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024 }).trim();
-      executions.push({ command: redact(command), passed: true, status: "passed", output: redact(output), durationMs: Math.round(performance.now() - started) });
+      const result = spawnSync(command, { shell: true, cwd: rootDir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024, windowsHide: true });
+      const stdout = redact(result.stdout ?? "");
+      const stderr = redact(result.stderr ?? "");
+      const passed = result.status === 0 && result.error === undefined;
+      const status: GateStatus = passed ? "passed" : result.error !== undefined || result.status === null ? "error" : "failed";
+      const output = [stdout, stderr, result.error?.message ?? ""].filter(text => text.length > 0).join("\n").trim();
+      executions.push({ command: redact(command), passed, status, output: redact(output), stdout, stderr, exitCode: result.status, durationMs: Math.round(performance.now() - started) });
     } catch (error: unknown) {
-      const failure = error as { stdout?: string; stderr?: string; message?: string; status?: number | null };
-      executions.push({ command: redact(command), passed: false, status: failure.status === null || failure.status === undefined ? "error" : "failed", output: redact([failure.stdout ?? "", failure.stderr ?? "", failure.message ?? ""].join("\n").trim()), durationMs: Math.round(performance.now() - started) });
+      executions.push({ command: redact(command), passed: false, status: "error", output: redact(error instanceof Error ? error.message : "Command execution failed."), stdout: "", stderr: "", exitCode: null, durationMs: Math.round(performance.now() - started) });
     }
   }
   const passed = executions.every(command => command.passed);
@@ -132,9 +140,7 @@ export function runControlGlass(rootDir: string = process.cwd(), options: Contro
     dependencyGraphSummary: { totalMappedFiles: graph.totalFiles, unresolvedImportCount: graph.unresolvedImports.length }, phase3Orchestration: diff
   });
   const evidencePath = path.join(rootDir, ".control-glass/evidence-latest.json");
-  fs.mkdirSync(path.dirname(evidencePath), { recursive: true });
-  fs.writeFileSync(evidencePath + ".tmp", JSON.stringify(artifact, null, 2) + "\n", "utf8");
-  fs.renameSync(evidencePath + ".tmp", evidencePath);
+  writeJsonArtifact(evidencePath, artifact);
   if (!options.silent) {
     for (const [name, result] of Object.entries(artifact.gates)) console.log(name + ": " + (result.passed ? "PASS" : "FAIL"));
     console.log("Review: " + diff.recommendedTier + " — " + diff.routingDecision);

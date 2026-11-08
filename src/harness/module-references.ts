@@ -2,6 +2,7 @@ import type ts from "typescript";
 import { loadTypeScript } from "./source-analysis.js";
 
 export interface ModuleReference { readonly specifier: string | null; readonly position: number; }
+type NativeBinding = { readonly kind: "commonjs-module" | "node-module" | "factory" } | { readonly kind: "loader"; readonly boundArguments: readonly ts.Expression[] };
 
 export function collectModuleReferences(sourceFile: ts.SourceFile): ModuleReference[] {
   const ts = loadTypeScript();
@@ -53,21 +54,74 @@ export function collectModuleReferences(sourceFile: ts.SourceFile): ModuleRefere
     }
     return null;
   }
-  function nativeLoader(expression: ts.Expression, seen = new Set<ts.Node>()): boolean {
+  function member(node: ts.Expression): { readonly target: ts.Expression; readonly name: string | null } | null {
+    if (ts.isPropertyAccessExpression(node)) return { target: node.expression, name: node.name.text };
+    if (ts.isElementAccessExpression(node)) return { target: node.expression, name: node.argumentExpression ? stringValue(node.argumentExpression) : null };
+    return null;
+  }
+  function importedBinding(node: ts.Identifier): NativeBinding | null {
+    const declaration = symbolAt(node)?.declarations?.[0];
+    if (!declaration) return null;
+    let owner: ts.Node = declaration;
+    while (!ts.isImportDeclaration(owner) && owner.parent) owner = owner.parent;
+    if (!ts.isImportDeclaration(owner) || !ts.isStringLiteral(owner.moduleSpecifier) || !["module", "node:module"].includes(owner.moduleSpecifier.text)) return null;
+    if (ts.isImportSpecifier(declaration)) return (declaration.propertyName ?? declaration.name).text === "createRequire" ? { kind: "factory" } : null;
+    return ts.isNamespaceImport(declaration) || ts.isImportClause(declaration) ? { kind: "node-module" } : null;
+  }
+  function nativeBinding(expression: ts.Expression, seen = new Set<ts.Node>()): NativeBinding | null {
     const node = unwrap(expression);
-    if (seen.has(node) || seen.size >= 32) return false;
+    if (seen.has(node) || seen.size >= 32) return null;
     const visited = new Set(seen).add(node);
     if (ts.isIdentifier(node)) {
-      if (node.text === "require" && symbolAt(node) === undefined) return true;
+      if (symbolAt(node) === undefined) {
+        if (node.text === "require") return { kind: "loader", boundArguments: [] };
+        if (node.text === "module") return { kind: "commonjs-module" };
+      }
       const value = constant(node);
-      return value !== undefined && nativeLoader(value, visited);
+      return value === undefined ? importedBinding(node) : nativeBinding(value, visited);
     }
-    return ts.isPropertyAccessExpression(node) && node.name.text === "require" && ts.isIdentifier(node.expression) && node.expression.text === "module" && symbolAt(node.expression) === undefined;
+    if (ts.isAwaitExpression(node)) return nativeBinding(node.expression, visited);
+    const access = member(node);
+    if (access !== null) {
+      const target = nativeBinding(access.target, visited);
+      if (access.name === "require" && target?.kind === "commonjs-module") return { kind: "loader", boundArguments: [] };
+      if (access.name === "createRequire" && target?.kind === "node-module") return { kind: "factory" };
+    }
+    if (ts.isCallExpression(node)) {
+      const access = member(unwrap(node.expression));
+      if (access?.name === "bind") {
+        const target = nativeBinding(access.target, visited);
+        if (target?.kind === "loader") return { kind: "loader", boundArguments: [...target.boundArguments, ...node.arguments.slice(1)] };
+        if (target?.kind === "factory") return target;
+      }
+      const callable = nativeBinding(node.expression, visited);
+      if (callable?.kind === "factory") return { kind: "loader", boundArguments: [] };
+      const specifier = callable?.kind === "loader" ? [...callable.boundArguments, ...node.arguments][0] : node.expression.kind === ts.SyntaxKind.ImportKeyword ? node.arguments[0] : undefined;
+      if (specifier && ["node:module", "module"].includes(stringValue(specifier) ?? "")) return { kind: "node-module" };
+    }
+    return null;
+  }
+  function loaderArguments(node: ts.CallExpression): readonly ts.Expression[] | null | undefined {
+    if (node.expression.kind === ts.SyntaxKind.ImportKeyword) return node.arguments;
+    const callable = nativeBinding(node.expression);
+    if (callable?.kind === "loader") return [...callable.boundArguments, ...node.arguments];
+    const access = member(unwrap(node.expression));
+    if (access?.name === "call" || access?.name === "apply") {
+      const target = nativeBinding(access.target);
+      if (target?.kind !== "loader") return undefined;
+      if (access.name === "call") return [...target.boundArguments, ...node.arguments.slice(1)];
+      const args = node.arguments[1];
+      return args && ts.isArrayLiteralExpression(args) ? [...target.boundArguments, ...args.elements] : null;
+    }
+    return undefined;
   }
   function visit(node: ts.Node): void {
     if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier && ts.isStringLiteralLike(node.moduleSpecifier)) references.push({ specifier: node.moduleSpecifier.text, position: node.getStart(sourceFile) });
     if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference) && node.moduleReference.expression) references.push({ specifier: stringValue(node.moduleReference.expression), position: node.getStart(sourceFile) });
-    if (ts.isCallExpression(node) && (node.expression.kind === ts.SyntaxKind.ImportKeyword || nativeLoader(node.expression))) references.push({ specifier: node.arguments[0] ? stringValue(node.arguments[0]) : null, position: node.getStart(sourceFile) });
+    if (ts.isCallExpression(node)) {
+      const args = loaderArguments(node);
+      if (args !== undefined) references.push({ specifier: args?.[0] ? stringValue(args[0]) : null, position: node.getStart(sourceFile) });
+    }
     ts.forEachChild(node, visit);
   }
   visit(sourceFile);

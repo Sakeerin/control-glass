@@ -1,6 +1,6 @@
 import { isDirectExecution } from "./runtime.js";
-import fs from "node:fs";
 import path from "node:path";
+import { writeJsonArtifact } from "./artifact-writer.js";
 import {
   createIdempotencyKey,
   createNewtonSeconds,
@@ -109,8 +109,7 @@ export function runPerformanceBenchmark(
   };
 
   const outPath = path.join(rootDir, ".control-glass", "bench-latest.json");
-  fs.mkdirSync(path.dirname(outPath), { recursive: true });
-  fs.writeFileSync(outPath, JSON.stringify(report, null, 2) + "\n", "utf8");
+  writeJsonArtifact(outPath, report);
 
   return report;
 }

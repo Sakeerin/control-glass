@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { collectSafetyFiles } from "./file-inventory.js";
 import { decodeProjectText } from "./text-decoder.js";
+import { SECRET_TOKEN_PATTERN, PRIVATE_KEY_HEADER_PATTERN } from "./secret-patterns.js";
 
 export interface SafetyFinding {
   readonly file: string;
@@ -20,12 +21,12 @@ interface PatternRule {
 const SAFETY_PATTERNS: readonly PatternRule[] = [
   {
     category: "SECRET_LEAK",
-    regex: /\b(sk-(?:proj-)?[a-zA-Z0-9]{20,}|ghp_[a-zA-Z0-9]{30,}|AKIA[0-9A-Z]{16})\b/,
+    regex: SECRET_TOKEN_PATTERN,
     detail: "Hardcoded API key or cloud credential detected."
   },
   {
     category: "SECRET_LEAK",
-    regex: /-----BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY-----/,
+    regex: PRIVATE_KEY_HEADER_PATTERN,
     detail: "Private cryptographic key detected in source tree."
   },
   {

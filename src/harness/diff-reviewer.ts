@@ -55,10 +55,8 @@ function readChangedFiles(rootDir: string, options: DiffOptions): { files: strin
   const headRef = options.headRef ?? (useEnvironment ? process.env["CONTROL_GLASS_HEAD_REF"] : undefined) ?? "HEAD";
   if (baseRef !== undefined) {
     if (baseRef.startsWith("-") || headRef.startsWith("-")) return { files: [], errors: ["INVALID_DIFF_REFERENCE"], uiContext: null };
-    const mergeBase = readGit(rootDir, ["merge-base", baseRef, headRef]);
-    if (!mergeBase.ok) return { files: [], errors: ["DIFF_BASE_UNAVAILABLE"], uiContext: null };
-    const diff = readGit(rootDir, ["diff", "--name-status", "-z", "--find-renames", mergeBase.value.trim(), headRef, "--"]);
-    if (!diff.ok) return { files: [], errors: ["GIT_DIFF_UNAVAILABLE"], uiContext: null };
+    const diff = readGit(rootDir, ["diff", "--name-status", "-z", "--find-renames", baseRef + "..." + headRef, "--"]);
+    if (!diff.ok) return { files: [], errors: ["DIFF_BASE_UNAVAILABLE"], uiContext: null };
     const fields = diff.value.split("\0");
     const files: string[] = [];
     for (let index = 0; index < fields.length;) {
@@ -73,7 +71,7 @@ function readChangedFiles(rootDir: string, options: DiffOptions): { files: strin
     }
     const working = readWorkingFiles(rootDir);
     const changedFiles = [...files, ...working.files];
-    return { files: changedFiles, errors: working.errors, uiContext: { baseRef: mergeBase.value.trim(), headRef, workingFiles: working.files, changedFiles } };
+    return { files: changedFiles, errors: working.errors, uiContext: { baseRef, headRef, workingFiles: working.files, changedFiles } };
   }
   if (useEnvironment && process.env["CI"] === "true") return { files: [], errors: ["CI_REQUIRES_EXPLICIT_BASE_REF"], uiContext: null };
   if (options.headRef !== undefined || (useEnvironment && process.env["CONTROL_GLASS_HEAD_REF"] !== undefined)) return { files: [], errors: ["HEAD_REQUIRES_BASE_REF"], uiContext: null };

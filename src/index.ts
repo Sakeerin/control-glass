@@ -38,6 +38,7 @@ export {
   type EmpiricalEvidenceArtifact,
   type PolyglotGateCommands,
   type GateStatus,
+  type CommandExecution,
   type CommandGateResult,
   type ControlGlassOptions
 } from "./harness/control-glass.js";

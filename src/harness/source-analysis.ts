@@ -1,6 +1,6 @@
 import type ts from "typescript";
 import { createRequire } from "node:module";
-import { parsePhpTokens } from "./native-source-parser.js";
+import { parsePhpTokens, parsePythonSource } from "./native-source-parser.js";
 
 const requireCompiler = createRequire(import.meta.url);
 
@@ -49,6 +49,12 @@ export function tokenizeNonTypeScript(text: string, language: "python" | "go" | 
   readonly comments: readonly SourceRange[];
   readonly code: string;
 } {
+  if (language === "python") {
+    const parsed = parsePythonSource(text);
+    const comments: SourceRange[] = parsed.comments.map(range => ({ start: range.start, end: range.end, ...(range.replacement === undefined ? {} : { replacement: range.replacement }) }));
+    const hidden = [...parsed.strings.map(range => ({ start: range.start, end: range.end })), ...comments].sort((left, right) => left.start - right.start);
+    return { comments, code: replaceSourceRanges(text, hidden) };
+  }
   if (language === "php") {
     const comments: SourceRange[] = [];
     const hidden: SourceRange[] = [];
@@ -69,41 +75,31 @@ export function tokenizeNonTypeScript(text: string, language: "python" | "go" | 
   let index = 0;
   while (index < text.length) {
     const current = text[index];
-    const lineStart = text.lastIndexOf("\n", index - 1) + 1;
-    const prefix = text.slice(lineStart, index);
-    if (current === '"' || current === "'" || (current === "`" && language !== "python")) {
+    if (current === '"' || current === "'" || current === "`") {
       const start = index;
-      const triple = language === "python" && text.startsWith((current ?? "").repeat(3), index);
-      const quote = triple ? (current ?? "").repeat(3) : current;
+      const quote = current;
       index += quote.length;
       while (index < text.length) {
-        if (text[index] === "\\" && !(language === "go" && current === "`")) { index += 2; continue; }
+        if (text[index] === "\\" && current !== "`") { index += 2; continue; }
         if (text.startsWith(quote, index)) { index += quote.length; break; }
         index++;
       }
       const range = { start, end: index };
       strings.push(range);
-      if (triple && prefix.trim() === "") {
-        const previous = text.slice(0, lineStart).trimEnd();
-        const lastLine = previous.slice(previous.lastIndexOf("\n") + 1).trim();
-        if (previous.length === 0) comments.push(range);
-        else if (/^(?:async\s+)?(?:def|class)\b.*:\s*$/.test(lastLine)) comments.push({ ...range, replacement: "pass" });
-      }
       continue;
     }
-    const lineComment = (language !== "python" && text.startsWith("//", index)) ||
-      (language === "python" && current === "#");
+    const lineComment = text.startsWith("//", index);
     if (lineComment) {
       let end = text.indexOf("\n", index);
       if (end === -1) end = text.length;
       const comment = text.slice(index, end).trim();
       const directive = (index === 0 && comment.startsWith("#!")) ||
-        (language === "go" && /^\/\/(?:go:[a-z][a-z0-9]*(?:\s|$)|line\s| \+build\b)/.test(comment));
+        /^\/\/(?:go:[a-z][a-z0-9]*(?:\s|$)|line\s| \+build\b)/.test(comment);
       if (!directive) comments.push({ start: index, end });
       index = end;
       continue;
     }
-    if (language !== "python" && text.startsWith("/*", index)) {
+    if (text.startsWith("/*", index)) {
       const close = text.indexOf("*/", index + 2);
       const end = close === -1 ? text.length : close + 2;
       comments.push({ start: index, end });

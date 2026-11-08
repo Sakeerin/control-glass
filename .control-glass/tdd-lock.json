@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-11-07T15:29:20.982Z",
+  "updatedAt": "2026-11-08T02:52:00.534Z",
   "files": {
     "src/core/contracts.ts": "b4a7079cd58b8ac815dce0dd338ce02d8d48e2b7407e541bbfe602a57d91aef5",
     "tests/analysis-regressions.spec.ts": "978f769728d1e03e0247c6dd36869711e39b3200b8ae99db39b10272a84ec9ca",
@@ -12,6 +12,7 @@
     "tests/polyglot-engine.spec.ts": "b159c59f102d00ddfc184a945d0fae4c43b989712f3dabc9f8d5d963bfa9fda9",
     "tests/provenance-coverage.spec.ts": "d018a0af77ccb91e1d1079c13888aead865f37896b94daedbc7809f1d6fc6962",
     "tests/review-fixtures.contract.ts": "c8a024ac26fdd9bedf2bd9dfbf2aee8e58bf28e490bd782463f924cdc19ef4a4",
+    "tests/runtime-hardening.spec.ts": "934aea48b6acda04dbcf50e453173160c238b12dafa69dd6dc1f05d7eeb5682b",
     "tests/verification-inputs.spec.ts": "f46b32c0f60b34ce0f5574d8bbc44e6a505c19a5a0df70233f099296555ae735"
   }
 }

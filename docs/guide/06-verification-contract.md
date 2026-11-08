@@ -6,7 +6,13 @@
 
 Missing executables, invalid configuration, unavailable diff information, failed commands, and required checks without commands prevent overall success. A skipped check is not a pass. Evidence records each executed command, output, duration, and status, together with the source digest, Git HEAD, Node version, and Control Glass version.
 
+Each command execution also records separate `stdout`, `stderr`, and `exitCode` fields. Successful commands retain their stderr diagnostics. Both streams are redacted before recording; the combined `output` remains available for existing clients. The combined output groups stdout and stderr rather than reconstructing their chronological interleaving. An unavailable exit status is `null` and cannot pass the command gate.
+
 Command output and evidence text are redacted before being returned by the library or saved to disk. MCP tool payloads and CLI errors use the same redaction rules. Recognized API/cloud tokens, complete private-key blocks, and values of environment variables whose names contain `KEY`, `TOKEN`, `SECRET`, `PASSWORD`, `PASSWD`, or `CREDENTIAL` are replaced with `[REDACTED]`, including JSON-escaped credential values. Redaction preserves pass/fail results. It covers these recognized patterns and known environment credentials; arbitrary secrets with unrelated formats and names require additional rules.
+
+Safety scanning and output redaction share the token policy in `secret-patterns.ts`. It recognizes OpenAI/Anthropic-style `sk-` keys, GitHub classic, fine-grained, OAuth, user, installation/JWT and refresh token shapes, AWS access-key IDs, and private-key headers including encrypted PEM keys. The redactor removes complete private-key blocks, including their bodies. These are offline pattern checks, not credential validity checks.
+
+Evidence, dependency graphs, and benchmark reports are published through uniquely named temporary files and atomic replacement. Concurrent verification processes can complete independently; the latest report belongs to the last completed publication. The latest artifact is a single report rather than a merged execution history. Temporary files are removed after successful or failed publication.
 
 Node projects use their existing `npm test` script. TypeScript projects with `tsconfig.json` use the installed TypeScript compiler. Python uses `mypy` and `pytest`; Go uses `go vet` and `go test`; PHP uses the project's PHPStan and PHPUnit executables. Declare and install these tools in the consumer project.
 
@@ -21,6 +27,8 @@ Override command selection explicitly with `control-glass.config.json`:
 ```
 
 Commands execute with the project's privileges. Keep this configuration under review. Do not point the test command back at `verify`, which would recurse. Empty command lists leave the required gate skipped and unsuccessful.
+
+This repository's test script caps Vitest at four workers to bound contention between Git-heavy integration tests and native compilers. Existing assertions and test timeouts remain intact. Consumer projects retain their own test-runner settings.
 
 ## Evidence input digest
 
@@ -58,6 +66,8 @@ control-glass diff --base origin/main --head HEAD
 ```
 
 CI sets `CONTROL_GLASS_BASE_REF` and `CONTROL_GLASS_HEAD_REF`. The classifier compares the merge base with the requested head and includes both paths of a rename. Local checks without an explicit range inspect staged, unstaged, and untracked changes. They do not infer a PR from the most recent commit.
+
+Range classification uses Git's three-dot comparison and a working-tree status query. Merge-base content lookup is deferred until a UI formatting assessment needs it; critical ranges require at most two Git subprocesses per classification. This avoids caching Git state across separate calls while reducing repeated process startup.
 
 Unavailable Git data blocks approval. Unregistered backend files receive at least Tier 1 even when changed alongside registered Tier 0 UI files. Critical contracts, verification code, policies, locks, and workflow changes require Tier 2. A Tier 0 classification alone does not authorize a merge; the full verification engine must supply successful gate results.
 
@@ -103,8 +113,10 @@ The pre-commit hook rejects tracked unstaged changes so verification sees the st
 
 ## Source analysis boundaries
 
-Source analysis covers supported language files, including root files and `cmd/`, while excluding dependencies, build output, and verification artifacts. TDD and safety use their broader inventories described above. TypeScript analysis resolves aliases, extensionless modules, TSX, reexports, import-equals declarations, native require aliases, `module.require`, and statically resolvable dynamic imports, including parentheses, constant concatenations, and template expressions. Constant lookup respects lexical scope. Unresolved dynamic references are listed in the graph's `unresolvedImports`; they fail boundary enforcement in restricted layers. Assertions containing `unknown` or `any`, including angle-bracket, parenthesized, and nested generic forms, are rejected.
+Source analysis covers supported language files, including root files and `cmd/`, while excluding dependencies, build output, and verification artifacts. TDD and safety use their broader inventories described above. TypeScript analysis resolves aliases, extensionless modules, TSX, reexports, import-equals declarations, native require aliases, computed `module["require"]` access, bound require arguments, and loaders produced by named or namespace `createRequire` imports from `node:module`. Native loader calls through `call` and literal-array `apply` arguments are tracked as well. Statically resolvable dynamic imports include parentheses, constant concatenations, and template expressions. Binding lookup respects lexical scope so application functions with similar names are not treated as native loaders. Unresolved dynamic references are listed in the graph's `unresolvedImports`; they fail boundary enforcement in restricted layers. Assertions containing `unknown` or `any`, including angle-bracket, parenthesized, and nested generic forms, are rejected.
 
 Python imports are parsed with the native `ast` module, including semicolon-separated statements, continuations, parenthesized imports, and aliases. PHP uses its native tokenizer for strings, comments, heredoc terminators, and namespace import analysis. `python` and `php` with the tokenizer extension must be available on PATH when analyzing those languages. Python runs in isolated mode; PHP disables local INI loading and loads the tokenizer explicitly if needed. Project source is parsed as data and is never executed by either analyzer. Missing parsers and syntax errors fail analysis.
+
+Python comment removal uses native token ranges and AST docstring classification, with UTF-8 input and UTF-16 offsets for JavaScript slicing. Triple-quoted executable expressions remain intact. Before autofix writes Python, the transformed source must parse and retain the same normalized executable AST after excluding docstrings and no-op `pass` statements. Invalid source, unavailable parsers, and failed validation leave that file unchanged. Shebangs and encoding declarations are preserved. PHP autofix also reparses the transformed source before writing it.
 
 Comment removal preserves token separation and newlines. Go `//go:` compiler/tooling directives, `//line` directives, and build constraints are preserved as functional source metadata. Non-TypeScript scanning tracks strings, Python triple-quoted text, Go raw strings, and PHP heredoc text. Required native static checks and tests remain responsible for full language correctness beyond these guardrails. Review autofix diffs before committing.

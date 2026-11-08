@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import ts from "typescript";
 import { typeScriptComments, replaceSourceRanges } from "./source-analysis.js";
+import { parsePythonSource, parsePhpTokens } from "./native-source-parser.js";
 import {
   collectPolyglotSourceFiles,
   detectLanguageFromFile,
@@ -142,22 +143,28 @@ export function runDeslopEngine(
 
       visit(sf);
     } else if (lang === "python" || lang === "go" || lang === "php") {
-      if (autoFixComments) {
-        const stripped = stripNonTsComments(content, lang);
-        if (stripped.removedCount > 0) {
-          fs.writeFileSync(absPath, stripped.cleanedText, "utf8");
-          content = stripped.cleanedText;
-          cleanedCommentCount += stripped.removedCount;
+      try {
+        if (autoFixComments) {
+          const stripped = stripNonTsComments(content, lang);
+          if (stripped.removedCount > 0) {
+            if (lang === "python" && parsePythonSource(content).canonicalAst !== parsePythonSource(stripped.cleanedText).canonicalAst) throw new Error("AUTOFIX_CHANGED_EXECUTABLE_SYNTAX");
+            if (lang === "php") parsePhpTokens(stripped.cleanedText);
+            fs.writeFileSync(absPath, stripped.cleanedText, "utf8");
+            content = stripped.cleanedText;
+            cleanedCommentCount += stripped.removedCount;
+          }
         }
-      }
-      const nonTsFindings = scanNonTsSlop(content, relPath, lang);
-      for (const f of nonTsFindings) {
-        issues.push({
-          file: f.file,
-          line: f.line,
-          kind: f.kind,
-          description: f.description
-        });
+        const nonTsFindings = scanNonTsSlop(content, relPath, lang);
+        for (const f of nonTsFindings) {
+          issues.push({
+            file: f.file,
+            line: f.line,
+            kind: f.kind,
+            description: f.description
+          });
+        }
+      } catch {
+        issues.push({ file: relPath, line: 1, kind: "INVALID_SOURCE", description: "Native source parsing or autofix validation failed; no unvalidated edit was written." });
       }
     }
   }

@@ -3,6 +3,8 @@ import { z } from "zod";
 
 const ImportSchema = z.array(z.object({ specifier: z.string(), line: z.number() }));
 const TokenSchema = z.array(z.object({ kind: z.string(), text: z.string() }));
+const RangeSchema = z.object({ start: z.number().int().nonnegative(), end: z.number().int().nonnegative(), replacement: z.string().optional() });
+const PythonSchema = z.object({ imports: ImportSchema, comments: z.array(RangeSchema), strings: z.array(RangeSchema), canonicalAst: z.string() });
 export type NativeImport = z.infer<typeof ImportSchema>[number];
 export interface PhpToken { readonly kind: string; readonly text: string; readonly start: number; readonly end: number; }
 const parsedResults = new Map<string, string>();
@@ -22,9 +24,65 @@ function parseNative(executable: string, args: readonly string[], source: string
   return result.stdout;
 }
 
+export function parsePythonSource(source: string): z.infer<typeof PythonSchema> {
+  const script = `import ast,io,json,re,sys,token,tokenize
+source=sys.stdin.buffer.read().decode("utf-8")
+tree=ast.parse(source)
+lines=re.findall(r"[^\\r\\n]*(?:\\r\\n|\\r|\\n|$)",source)
+offsets=[]
+cursor=0
+for line in lines:
+ offsets.append(cursor)
+ cursor+=len(line.encode("utf-16-le"))//2
+def position(line,column,byte_offset=False):
+ text=lines[line-1] if line<=len(lines) else ""
+ prefix=text.encode("utf-8")[:column].decode("utf-8") if byte_offset else text[:column]
+ return (offsets[line-1] if line<=len(offsets) else cursor)+len(prefix.encode("utf-16-le"))//2
+def span(start,end):
+ return {"start":position(*start),"end":position(*end)}
+def docstring(node):
+ body=getattr(node,"body",[])
+ return body[0] if body and isinstance(body[0],ast.Expr) and isinstance(body[0].value,ast.Constant) and isinstance(body[0].value.value,str) else None
+imports=[]
+comments=[]
+strings=[]
+for node in ast.walk(tree):
+ if isinstance(node,ast.Import):
+  imports.extend({"specifier":item.name,"line":node.lineno} for item in node.names)
+ elif isinstance(node,ast.ImportFrom):
+  imports.append({"specifier":"."*node.level+(node.module or ""),"line":node.lineno})
+ if isinstance(node,(ast.Module,ast.ClassDef,ast.FunctionDef,ast.AsyncFunctionDef)):
+  doc=docstring(node)
+  if doc is not None:
+   item={"start":position(doc.lineno,doc.col_offset,True),"end":position(doc.end_lineno,doc.end_col_offset,True)}
+   if not isinstance(node,ast.Module): item["replacement"]="pass"
+   comments.append(item)
+fstrings=[]
+for item in tokenize.generate_tokens(io.StringIO(source,newline=None).readline):
+ kind=token.tok_name.get(item.type,"")
+ if item.type==tokenize.COMMENT:
+  directive=(item.start==(1,0) and item.string.startswith("#!")) or (item.start[0]<=2 and re.search(r"coding[:=]\\s*[-\\w.]+",item.string))
+  if not directive: comments.append(span(item.start,item.end))
+ elif item.type==tokenize.STRING: strings.append(span(item.start,item.end))
+ elif kind=="FSTRING_START": fstrings.append(item.start)
+ elif kind=="FSTRING_END" and fstrings: strings.append(span(fstrings.pop(),item.end))
+class WithoutTrivia(ast.NodeTransformer):
+ def visit_scope(self,node):
+  if docstring(node) is not None: node.body=node.body[1:]
+  return self.generic_visit(node)
+ visit_Module=visit_scope
+ visit_ClassDef=visit_scope
+ visit_FunctionDef=visit_scope
+ visit_AsyncFunctionDef=visit_scope
+ def visit_Pass(self,node):
+  return None
+canonical=ast.dump(WithoutTrivia().visit(tree),include_attributes=False)
+print(json.dumps({"imports":imports,"comments":sorted(comments,key=lambda item:item["start"]),"strings":strings,"canonicalAst":canonical}))`;
+  return PythonSchema.parse(JSON.parse(parseNative("python", ["-I", "-S", "-c", script], source)));
+}
+
 export function parsePythonImports(source: string): NativeImport[] {
-  const script = 'import ast,json,sys\ntree=ast.parse(sys.stdin.read())\nimports=[]\nfor node in ast.walk(tree):\n if isinstance(node,ast.Import):\n  imports.extend({"specifier":item.name,"line":node.lineno} for item in node.names)\n elif isinstance(node,ast.ImportFrom):\n  imports.append({"specifier":"."*node.level+(node.module or ""),"line":node.lineno})\nprint(json.dumps(imports))';
-  return ImportSchema.parse(JSON.parse(parseNative("python", ["-I", "-S", "-c", script], source)));
+  return parsePythonSource(source).imports;
 }
 
 export function parsePhpTokens(source: string): PhpToken[] {
