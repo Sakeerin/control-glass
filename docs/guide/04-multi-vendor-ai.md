@@ -47,6 +47,7 @@ Add this to your client's `mcp_config.json` or `claude_desktop_config.json`:
 - `control_glass_deslop` — Scans slop; `preview: true` returns a validated comment-cleanup patch and `fix: true` applies cleanup. The two options are mutually exclusive.
 - `control_glass_doctor` — Diagnoses runtime, parser and tool readiness without executing project scripts.
 - `control_glass_evidence_history` — Lists recorded runs or retrieves complete evidence by validated run ID.
+- `control_glass_evidence_compare` — Compares overall status, gate results, and timings for two saved runs.
 - `control_glass_diff_tier` — Computes blast radius and returns `Tier 0`, `Tier 1`, or `Tier 2`.
 - `control_glass_bench` — Runs empirical ops/sec and V8 heap benchmarks.
 

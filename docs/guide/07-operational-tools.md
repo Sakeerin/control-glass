@@ -23,6 +23,8 @@ git apply cleanup.patch
 
 Preview produces a unified diff on stdout, using the same syntax validation and comment edit planning as `deslop --fix`. It preserves line endings and missing final newlines. It does not write source or artifacts. `--fix` and `--preview` are mutually exclusive; unknown and repeated flags fail before any edit.
 
+Use `control-glass deslop --preview --changed` to limit the scan and patch to source files with staged, unstaged, or untracked changes in Git. The patch reflects current working-tree contents, including when a file has both staged and unstaged edits. Deleted files and ignored untracked files are omitted. The standard source and test exclusions still apply. Run from the repository root to capture a patch for `git apply`. A clean worktree produces empty output and exit code 0. If Git status is unavailable, the command fails with `GIT_STATUS_UNAVAILABLE`. `--changed` requires `--preview`.
+
 TypeScript validation includes `.d.ts` files and does not emit JavaScript. Preview and autofix preserve active compiler directives such as triple-slash references and JSX pragmas. Dune continues to report suppression directives and checks compiler references against architectural boundaries.
 
 Inspect the command's exit status and stderr before applying a captured patch. Invalid source or remaining slop produces exit code 1. If patch context contains a recognized secret, the displayed patch is redacted and is **not applicable**. The library and MCP return `applicable: false`, `redacted: true` and a `PATCH_REDACTED` issue for that change. A preview may contain valid patches for other files when one file fails validation; it never applies them automatically.
@@ -48,21 +50,34 @@ History lists newest timestamps first, using run ID as a tie breaker. The defaul
 
 Readers validate record schema and embedded ID against the requested filename. Malformed records make listing unsuccessful with `INVALID_EVIDENCE_RECORD`, while valid runs remain visible. Unsupported schemas and missing records fail direct reads. Symlinked evidence directories and record paths are refused. Legacy `evidence-latest.json` files remain untouched and are not backfilled into history.
 
+Compare two saved reports by supplying the baseline first and the comparison run second.
+
+```bash
+control-glass history compare "$BEFORE_RUN_ID" "$AFTER_RUN_ID"
+control-glass history compare "$BEFORE_RUN_ID" "$AFTER_RUN_ID" --json
+```
+
+The report includes overall outcomes, review tiers, whether the source digest changed, and gate status before and after. Timing deltas are calculated as after minus before. A positive delta means the second run took longer. Per-gate timings are the sum of recorded command durations. A gate without timings has a `null` duration, and comparison of timings requires values on both sides. Comparison reads the two selected records and returns exit code 0 even if a saved run failed. Invalid arguments, missing records, and invalid records return exit code 1. The report omits raw command logs.
+
 ## Library and MCP
 
 ```typescript
 import {
   runDoctor, previewDeslop, runControlGlass,
-  listEvidenceHistory, readEvidenceRun, createRunId
+  listEvidenceHistory, readEvidenceRun, compareEvidenceRuns, createRunId
 } from "control-glass";
 
 const readiness = runDoctor(projectRoot);
-const preview = previewDeslop(projectRoot);
+const preview = previewDeslop(projectRoot, { changedOnly: true });
 const evidence = runControlGlass(projectRoot, { silent: true });
 const history = listEvidenceHistory(projectRoot, { limit: 10 });
 const parsed = createRunId(evidence.runId);
 if (parsed.ok) {
   const stored = readEvidenceRun(projectRoot, parsed.value);
+}
+const baseline = createRunId(beforeRunId);
+if (baseline.ok) {
+  const comparison = compareEvidenceRuns(projectRoot, baseline.value, evidence.runId);
 }
 ```
 
@@ -71,8 +86,9 @@ if (parsed.ok) {
 | MCP tool | Arguments | Result |
 | --- | --- | --- |
 | `control_glass_doctor` | `{}` | Doctor report; `isError` reflects readiness |
-| `control_glass_deslop` | `{ "preview": true }` | Preview report; mutually exclusive with `fix: true` |
+| `control_glass_deslop` | `{ "preview": true, "changedOnly": true }` | Preview limited to Git changes. Omit `changedOnly` for the full preview. |
 | `control_glass_verify_gates` | Optional `baseRef`, `headRef` | Full versioned evidence; `isError` reflects verification |
 | `control_glass_evidence_history` | Optional `limit` or `runId` | History list or complete report; `isError` reflects retrieval, including list corruption |
+| `control_glass_evidence_compare` | `beforeRunId`, `afterRunId` | Status, provenance and timing deltas for two saved runs |
 
 Invalid MCP arguments return JSON-RPC error `-32602`. Reading a failed historical run returns `isError: false`. MCP tool responses remain JSON text content and do not write protocol progress to stdout.

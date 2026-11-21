@@ -1,4 +1,4 @@
-import { isDirectExecution } from "./runtime.js";
+import { isDirectExecution, readGit, readGitWorkingPaths } from "./runtime.js";
 import fs from "node:fs";
 import path from "node:path";
 import ts from "typescript";
@@ -91,10 +91,23 @@ function unifiedPatch(file: string, before: string, after: string): string {
   return patch;
 }
 
-export function previewDeslop(rootDir: string = process.cwd()): DeslopPreviewReport {
-  const files = collectPolyglotSourceFiles(rootDir);
+export interface DeslopPreviewOptions { readonly changedOnly?: boolean; }
+
+function changedPreviewFiles(rootDir: string): readonly string[] {
+  const status = readGitWorkingPaths(rootDir, true);
+  if (!status.ok) throw new Error(status.error);
+  if (status.value.length === 0) return [];
+  const prefix = readGit(rootDir, ["rev-parse", "--show-prefix"]);
+  if (!prefix.ok) throw new Error("GIT_STATUS_UNAVAILABLE");
+  const directory = prefix.value.replace(/\r?\n$/, "");
+  const changed = new Set(status.value);
+  return collectPolyglotSourceFiles(rootDir).filter(file => changed.has(directory + path.relative(rootDir, file).split(path.sep).join("/")));
+}
+
+export function previewDeslop(rootDir: string = process.cwd(), options: DeslopPreviewOptions = {}): DeslopPreviewReport {
+  const files = options.changedOnly ? changedPreviewFiles(rootDir) : collectPolyglotSourceFiles(rootDir);
   const changes: DeslopPreviewChange[] = [];
-  const issues: DeslopPreviewReport["issues"][number][] = [...runDeslopEngine(rootDir).issues];
+  const issues: DeslopPreviewReport["issues"][number][] = [...scanDeslopFiles(rootDir, files, false).issues];
   const redact = createSecretRedactor();
   let proposedCommentCount = 0;
   for (const absolute of files) {
@@ -144,11 +157,7 @@ function isTrivialPassThroughFunction(node: ts.FunctionDeclaration): boolean {
   });
 }
 
-export function runDeslopEngine(
-  rootDir: string = process.cwd(),
-  autoFixComments: boolean = false
-): DeslopReport {
-  const allFiles = collectPolyglotSourceFiles(rootDir);
+function scanDeslopFiles(rootDir: string, allFiles: readonly string[], autoFixComments: boolean): DeslopReport {
   const issues: SlopIssue[] = [];
   let cleanedCommentCount = 0;
 
@@ -252,15 +261,23 @@ export function runDeslopEngine(
   };
 }
 
-export function parseDeslopMode(args: readonly string[]): "scan" | "fix" | "preview" {
-  if (args.some(flag => flag !== "--fix" && flag !== "--preview") || new Set(args).size !== args.length || args.length > 1) throw new Error("INVALID_DESLOP_ARGUMENTS");
-  return args.includes("--preview") ? "preview" : args.includes("--fix") ? "fix" : "scan";
+export function runDeslopEngine(rootDir: string = process.cwd(), autoFixComments = false): DeslopReport {
+  return scanDeslopFiles(rootDir, collectPolyglotSourceFiles(rootDir), autoFixComments);
+}
+
+export function parseDeslopMode(args: readonly string[]): { readonly mode: "scan" | "fix" | "preview"; readonly changedOnly: boolean } {
+  if (args.some(flag => !["--fix", "--preview", "--changed"].includes(flag)) || new Set(args).size !== args.length) throw new Error("INVALID_DESLOP_ARGUMENTS");
+  const preview = args.includes("--preview");
+  const fix = args.includes("--fix");
+  const changedOnly = args.includes("--changed");
+  if ((preview && fix) || (changedOnly && !preview)) throw new Error("INVALID_DESLOP_ARGUMENTS");
+  return { mode: preview ? "preview" : fix ? "fix" : "scan", changedOnly };
 }
 
 function runDeslopCli(): void {
-  const mode = parseDeslopMode(process.argv.slice(2));
+  const { mode, changedOnly } = parseDeslopMode(process.argv.slice(2));
   if (mode === "preview") {
-    const preview = previewDeslop();
+    const preview = previewDeslop(process.cwd(), { changedOnly });
     process.stdout.write(preview.changes.map(change => change.patch).join(""));
     for (const issue of preview.issues) console.error(createSecretRedactor()("[" + issue.kind + "] " + issue.file + ": " + issue.description));
     if (!preview.passed) process.exitCode = 1;

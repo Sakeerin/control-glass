@@ -34,9 +34,11 @@ npx control-glass init --lang all      # สร้างครบทุกภา
 npx control-glass doctor
 npx control-glass doctor --json
 npx control-glass deslop --preview
+npx control-glass deslop --preview --changed
 npx control-glass verify --json
 npx control-glass history --limit 10 --json
 npx control-glass history --run <runId> --json
+npx control-glass history compare <beforeRunId> <afterRunId> --json
 ```
 
 `doctor` ตรวจ runtime, parser, Git, test lock และเครื่องมือที่ต้องใช้ตาม config โดยไม่ติดตั้งแพ็กเกจหรือรันสคริปต์ของโปรเจค ส่วน `deslop --preview` แสดง unified patch จากแผนแก้ไขเดียวกับ `--fix` โดยไม่เขียนไฟล์ หาก patch ต้องปกปิด secret จะระบุว่าใช้ apply ไม่ได้และจบด้วย exit code 1

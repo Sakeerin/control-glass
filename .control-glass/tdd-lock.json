@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-11-21T02:37:38.006Z",
+  "updatedAt": "2026-11-21T03:22:41.714Z",
   "files": {
     "src/core/contracts.ts": "b4a7079cd58b8ac815dce0dd338ce02d8d48e2b7407e541bbfe602a57d91aef5",
     "src/core/operations/contracts.ts": "9c4965d68bbf90436d999595b7260ed8a1c43c90b86e11738efff1523e4d0cff",
@@ -11,6 +11,7 @@
     "tests/doctor.spec.ts": "7cafe58b038860131f672de953f9b497cfd0de40734dfaf3bdc0f952cdb988be",
     "tests/evidence-history.spec.ts": "dd98bdac8d4c05c4fdb3c61be84f736f91e14072e6ca493493b8ddcd1c2ed575",
     "tests/harness-guardrails.spec.ts": "4a94f32b86cec12001089dc857bfd065ca71b320a8e10e61f7c626993aa15737",
+    "tests/history-compare-and-changed-preview.spec.ts": "3dc90a22bee76a1f909616030fb1148b2886ae6e42592372bda9535527d2404b",
     "tests/multi-vendor.spec.ts": "f0ba1894a13092fe13bd9902650404463ce8da2f49140a655b7e46d322eeafff",
     "tests/operational-fixtures.contract.ts": "4d32c3320f9eceeff9d9cfc7ab2e143b6911515be1c1e4a7dc4f332a91d7d7cc",
     "tests/polyglot-contracts.spec.ts": "6d2114edc734b647f91e1613750c5d0af7e753d57332dc2397ac95d5afde4960",

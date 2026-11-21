@@ -1,7 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createRunId, REPORT_SCHEMA_VERSION, type RunId } from "../core/operations/contracts.js";
-import type { EmpiricalEvidenceArtifact } from "./control-glass.js";
+import type { EmpiricalEvidenceArtifact, GateStatus } from "./control-glass.js";
+import type { ReviewTier } from "./diff-reviewer.js";
 import { parseEvidence } from "./evidence-schema.js";
 import { writeJsonArtifact } from "./artifact-writer.js";
 import { redactReportStrings } from "./secret-redaction.js";
@@ -15,6 +16,39 @@ export interface EvidenceHistoryReport {
   readonly passed: boolean;
   readonly runs: readonly EvidenceHistoryEntry[];
   readonly issues: readonly { readonly code: "INVALID_EVIDENCE_RECORD"; readonly file: string }[];
+}
+
+type EvidenceGate = keyof EmpiricalEvidenceArtifact["gates"];
+type EvidenceGateResult = EmpiricalEvidenceArtifact["gates"][EvidenceGate];
+const EVIDENCE_GATES = ["typecheck", "duneAstLinter", "deslopEngine", "safetyAndSecretGate", "tddContractLock", "unitAndContractTests"] as const satisfies readonly EvidenceGate[];
+
+export interface EvidenceComparisonRun extends EvidenceHistoryEntry {
+  readonly durationMs: number;
+  readonly sourceTreeHash: string;
+  readonly gitHead: string | null;
+  readonly reviewTier: ReviewTier;
+}
+
+export interface EvidenceGateComparison {
+  readonly gate: EvidenceGate;
+  readonly beforePassed: boolean;
+  readonly afterPassed: boolean;
+  readonly beforeStatus: GateStatus;
+  readonly afterStatus: GateStatus;
+  readonly changed: boolean;
+  readonly beforeDurationMs: number | null;
+  readonly afterDurationMs: number | null;
+  readonly durationDeltaMs: number | null;
+}
+
+export interface EvidenceComparisonReport {
+  readonly schemaVersion: typeof REPORT_SCHEMA_VERSION;
+  readonly before: EvidenceComparisonRun;
+  readonly after: EvidenceComparisonRun;
+  readonly overallChanged: boolean;
+  readonly sourceChanged: boolean;
+  readonly durationDeltaMs: number;
+  readonly gates: readonly EvidenceGateComparison[];
 }
 
 function safePath(rootDir: string, ...parts: string[]): string {
@@ -50,6 +84,50 @@ export function readEvidenceRun(rootDir: string, runId: RunId): EmpiricalEvidenc
     if (evidence.runId !== parsed.value) throw new Error("INVALID_EVIDENCE_RECORD");
     return redactReportStrings(evidence);
   } finally { fs.closeSync(descriptor); }
+}
+
+function comparisonRun(artifact: EmpiricalEvidenceArtifact): EvidenceComparisonRun {
+  return {
+    runId: artifact.runId,
+    timestamp: artifact.timestamp,
+    overallPassed: artifact.overallPassed,
+    durationMs: artifact.durationMs,
+    sourceTreeHash: artifact.provenance.sourceTreeHash,
+    gitHead: artifact.provenance.gitHead,
+    reviewTier: artifact.phase3Orchestration.recommendedTier
+  };
+}
+
+function gateDuration(gate: EvidenceGateResult): number | null {
+  if (!("commands" in gate) || gate.commands.length === 0) return null;
+  return gate.commands.reduce((duration, command) => duration + command.durationMs, 0);
+}
+
+export function compareEvidenceRuns(rootDir: string, beforeRunId: RunId, afterRunId: RunId): EvidenceComparisonReport {
+  const original = readEvidenceRun(rootDir, beforeRunId);
+  const updated = beforeRunId === afterRunId ? original : readEvidenceRun(rootDir, afterRunId);
+  const before = comparisonRun(original);
+  const after = comparisonRun(updated);
+  const gates = EVIDENCE_GATES.map((gate): EvidenceGateComparison => {
+    const previous = original.gates[gate];
+    const current = updated.gates[gate];
+    const beforeStatus = "status" in previous ? previous.status : previous.passed ? "passed" : "failed";
+    const afterStatus = "status" in current ? current.status : current.passed ? "passed" : "failed";
+    const beforeDurationMs = gateDuration(previous);
+    const afterDurationMs = gateDuration(current);
+    return {
+      gate, beforePassed: previous.passed, afterPassed: current.passed, beforeStatus, afterStatus,
+      changed: previous.passed !== current.passed || beforeStatus !== afterStatus,
+      beforeDurationMs, afterDurationMs,
+      durationDeltaMs: beforeDurationMs === null || afterDurationMs === null ? null : afterDurationMs - beforeDurationMs
+    };
+  });
+  return {
+    schemaVersion: REPORT_SCHEMA_VERSION, before, after, gates,
+    overallChanged: before.overallPassed !== after.overallPassed,
+    sourceChanged: before.sourceTreeHash !== after.sourceTreeHash,
+    durationDeltaMs: after.durationMs - before.durationMs
+  };
 }
 
 export function listEvidenceHistory(rootDir: string = process.cwd(), options: EvidenceHistoryOptions = {}): EvidenceHistoryReport {

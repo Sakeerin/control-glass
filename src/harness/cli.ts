@@ -5,7 +5,7 @@ import { isDirectExecution } from "./runtime.js";
 import { createSecretRedactor, redactedJson } from "./secret-redaction.js";
 import { createRunId, REPORT_SCHEMA_VERSION } from "../core/operations/contracts.js";
 import { runDoctor } from "./doctor.js";
-import { listEvidenceHistory, readEvidenceRun } from "./evidence-history.js";
+import { compareEvidenceRuns, listEvidenceHistory, readEvidenceRun } from "./evidence-history.js";
 import {
   buildVendorRequestPayload,
   createVendorModelConfig,
@@ -166,9 +166,9 @@ Commands:
   vendors         Inspect supported AI vendor adapters (Anthropic Claude, OpenAI, Gemini, Ollama/OpenRouter)
   doctor          Check runtimes, parsers, Git, locks and configured tools without running project scripts (--json)
   verify          Run full verification and retain evidence (--base <ref> --head <ref> --json)
-  history         List evidence (--limit 1..100) or read a run (--run <runId>); supports --json
+  history         List evidence (--limit 1..100), read (--run <runId>), or compare <beforeRunId> <afterRunId>; supports --json
   lint            Run Polyglot Dune AST Linter (No-Comment, Boundary Lock, No-Any, No-Console, Strict-Types)
-  deslop          Detect AI slop; --preview shows a validated patch, --fix applies comment cleanup
+  deslop          Detect AI slop; --preview [--changed] shows a validated patch, --fix applies comment cleanup
   map             Auto-generate Polyglot AST Dependency & Export Graph (.control-glass/dependency-graph.json)
   bench           Run empirical performance & V8 heap memory hill-climbing benchmark
   safety          Run Phase 2 Safety & Secret Gate (API key leak & destructive command blocker)
@@ -275,6 +275,24 @@ function runCli(): void {
       break;
     }
     case "history": {
+      if (process.argv[3] === "compare") {
+        const before = createRunId(process.argv[4] ?? "");
+        const after = createRunId(process.argv[5] ?? "");
+        if (!before.ok || !after.ok) throw new Error("Expected history compare <beforeRunId> <afterRunId> [--json] with valid run IDs.");
+        const { json } = parseReportArguments(process.argv.slice(6));
+        const report = compareEvidenceRuns(cwd, before.value, after.value);
+        if (json) console.log(redactedJson(report));
+        else {
+          console.log("Before: " + report.before.runId + " " + (report.before.overallPassed ? "PASS" : "FAIL") + " (" + report.before.durationMs + " ms, " + report.before.reviewTier + ")");
+          console.log("After:  " + report.after.runId + " " + (report.after.overallPassed ? "PASS" : "FAIL") + " (" + report.after.durationMs + " ms, " + report.after.reviewTier + ")");
+          console.log("Source digest changed: " + (report.sourceChanged ? "yes" : "no"));
+          for (const gate of report.gates) {
+            const duration = gate.durationDeltaMs === null ? "" : " (" + (gate.durationDeltaMs > 0 ? "+" : "") + gate.durationDeltaMs + " ms)";
+            console.log("  " + gate.gate + ": " + gate.beforeStatus + " -> " + gate.afterStatus + duration);
+          }
+        }
+        break;
+      }
       const args = parseReportArguments(process.argv.slice(3), ["--run", "--limit"]);
       const selected = args.values["--run"];
       const limit = args.values["--limit"];
@@ -308,9 +326,9 @@ function runCli(): void {
       break;
     }
     case "deslop": {
-      const mode = parseDeslopMode(process.argv.slice(3));
+      const { mode, changedOnly } = parseDeslopMode(process.argv.slice(3));
       if (mode === "preview") {
-        const report = previewDeslop(cwd);
+        const report = previewDeslop(cwd, { changedOnly });
         process.stdout.write(report.changes.map(change => change.patch).join(""));
         for (const issue of report.issues) reportCliError("[" + issue.kind + "] " + issue.file + ": " + issue.description);
         if (!report.passed) process.exitCode = 1;

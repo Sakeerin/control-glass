@@ -1,6 +1,6 @@
 import path from "node:path";
 import { loadFeatureMap } from "./project-config.js";
-import { readGit, isDirectExecution } from "./runtime.js";
+import { readGit, readGitWorkingPaths, isDirectExecution } from "./runtime.js";
 import { assessUiChange, type UiDiffContext } from "./ui-change-review.js";
 
 export type ReviewTier = "Tier 0" | "Tier 1" | "Tier 2";
@@ -33,20 +33,8 @@ function isCriticalPath(file: string): boolean {
 }
 
 function readWorkingFiles(rootDir: string): { files: string[]; errors: string[] } {
-  const status = readGit(rootDir, ["status", "--porcelain=v1", "-z", "--untracked-files=all"]);
-  if (!status.ok) return { files: [], errors: ["GIT_STATUS_UNAVAILABLE"] };
-  const records = status.value.split("\0");
-  const files: string[] = [];
-  for (let index = 0; index < records.length; index++) {
-    const record = records[index];
-    if (!record || record.length < 4) continue;
-    files.push(record.slice(3));
-    if (/^[RC]|^.[RC]/.test(record.slice(0, 2))) {
-      const origin = records[++index];
-      if (origin) files.push(origin);
-    }
-  }
-  return { files, errors: [] };
+  const status = readGitWorkingPaths(rootDir);
+  return status.ok ? { files: [...status.value], errors: [] } : { files: [], errors: [status.error] };
 }
 
 function readChangedFiles(rootDir: string, options: DiffOptions): { files: string[]; errors: string[]; uiContext: UiDiffContext | null } {
