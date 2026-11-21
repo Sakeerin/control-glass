@@ -7,7 +7,8 @@ import { REPORT_SCHEMA_VERSION } from "../core/operations/contracts.js";
 import { resolvePolyglotGateCommands } from "./control-glass.js";
 import { loadCommandConfig, loadFeatureMap } from "./project-config.js";
 import { detectProjectLanguages } from "./polyglot-engine.js";
-import { parsePythonSource, parsePhpTokens } from "./native-source-parser.js";
+import { checkGoSyntax, parsePythonSource, parsePhpTokens } from "./native-source-parser.js";
+import { loadCompilerOptions } from "./module-resolver.js";
 import { readGit } from "./runtime.js";
 import { redactReportStrings } from "./secret-redaction.js";
 
@@ -68,6 +69,9 @@ export function runDoctor(rootDir: string = process.cwd()): DoctorReport {
     const commands = resolvePolyglotGateCommands(rootDir);
     const languages = detectProjectLanguages(rootDir);
     add("configuration", "passed", "Project configuration parsed.");
+    if (fs.existsSync(path.join(rootDir, "tsconfig.json"))) probe("configuration:typescript", () => {
+      loadCompilerOptions(rootDir);
+    }, "Fix tsconfig.json and make sure any extended configurations resolve.");
     if (languages.includes("typescript")) probe("parser:typescript", () => {
       ts.createSourceFile("doctor.ts", "export const value = 1;", ts.ScriptTarget.Latest, true);
     }, "Reinstall the Control Glass TypeScript dependency.");
@@ -81,11 +85,15 @@ export function runDoctor(rootDir: string = process.cwd()): DoctorReport {
     }
     if (languages.includes("go")) {
       tool("go", "runtime:go");
-      if (executableExists(rootDir, "go")) probe("parser:go", () => {
+      if (executableExists(rootDir, "go")) probe("runtime:go", () => {
         const result = spawnSync("go", ["version"], { cwd: rootDir, env: { ...process.env, GOTOOLCHAIN: "local", GOPROXY: "off" }, encoding: "utf8", timeout: 10_000, maxBuffer: 65_536, windowsHide: true });
         const version = /go(\d+)\.(\d+)/.exec(result.stdout ?? "");
         if (result.error || result.status !== 0 || !version || Number(version[1]) < 1 || (Number(version[1]) === 1 && Number(version[2]) < 22)) throw new Error("GO_UNAVAILABLE");
-      }, "Check the installed Go runtime. Control Glass uses its built-in Go lexical analyzer.");
+      }, "Install Go 1.22+ and check that the Go executable is on PATH.");
+      tool("gofmt");
+      if (executableExists(rootDir, "gofmt")) probe("parser:go", () => {
+        checkGoSyntax("package doctor\n");
+      }, "Install the gofmt tool that ships with Go and make sure it is on PATH.");
     }
     for (const [name, group] of Object.entries(commands)) {
       if (group.length === 0) add("commands:" + name, "missing", "No verification command configured.", "Configure " + name + " in control-glass.config.json.");

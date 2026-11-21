@@ -31,7 +31,7 @@ function canonicalSyntax(content: string, file: string): string | null {
 
 export function assessUiChange(rootDir: string, file: string, context: UiDiffContext | null): "formatting" | "logic" | "unavailable" {
   if (context === null || !context.changedFiles.includes(file)) return "unavailable";
-  if (!/\.tsx?$/.test(file)) return "logic";
+  if (!/\.tsx?$/.test(file) || file.endsWith(".d.ts")) return "logic";
   const absolute = path.resolve(rootDir, file);
   const relative = path.relative(path.resolve(rootDir), absolute);
   if (relative.startsWith("..") || path.isAbsolute(relative)) return "unavailable";

@@ -25,6 +25,7 @@ export interface CommandExecution {
   readonly output: string;
   readonly stdout: string;
   readonly stderr: string;
+  readonly outputTruncated?: boolean | undefined;
   readonly exitCode: number | null;
   readonly durationMs: number;
 }
@@ -79,20 +80,41 @@ export function resolvePolyglotGateCommands(rootDir: string): PolyglotGateComman
   return { staticCheckCommands: config.staticCheckCommands ?? staticCheckCommands, testCommands: config.testCommands ?? testCommands };
 }
 
+const LOG_TRUNCATION_NOTICE = "\n[Control Glass: log truncated]\n";
+const MAX_STREAM_LOG_BYTES = 128 * 1024;
+const MAX_GATE_LOG_BYTES = 256 * 1024;
+
+function boundCommandLog(text: string, limit: number): { readonly text: string; readonly truncated: boolean } {
+  if (Buffer.byteLength(text, "utf8") <= limit) return { text, truncated: false };
+  const markerBytes = Buffer.byteLength(LOG_TRUNCATION_NOTICE, "utf8");
+  if (limit <= markerBytes) return { text: "", truncated: true };
+  const data = Buffer.from(text, "utf8");
+  let head = Math.floor((limit - markerBytes) / 2);
+  let tail = data.length - (limit - markerBytes - head);
+  while (((data[head] ?? 0) & 0xc0) === 0x80) head--;
+  while (((data[tail] ?? 0) & 0xc0) === 0x80) tail++;
+  return { text: data.toString("utf8", 0, head) + LOG_TRUNCATION_NOTICE + data.toString("utf8", tail), truncated: true };
+}
+
 function runCommands(rootDir: string, commands: readonly string[], timeoutMs: number): CommandGateResult {
   const redact = createSecretRedactor();
   if (commands.length === 0) return { passed: false, status: "skipped", output: "Required gate has no configured command.", commands: [] };
+  const streamLimit = Math.min(MAX_STREAM_LOG_BYTES, Math.floor(MAX_GATE_LOG_BYTES / (commands.length * 2)));
   const executions: CommandExecution[] = [];
   for (const command of commands) {
     const started = performance.now();
     try {
       const result = spawnSync(command, { shell: true, cwd: rootDir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024, windowsHide: true });
-      const stdout = redact(result.stdout ?? "");
-      const stderr = redact(result.stderr ?? "");
+      const stdout = boundCommandLog(redact(result.stdout ?? ""), streamLimit);
+      const stderr = boundCommandLog(redact(result.stderr ?? ""), streamLimit);
       const passed = result.status === 0 && result.error === undefined;
       const status: GateStatus = passed ? "passed" : result.error !== undefined || result.status === null ? "error" : "failed";
-      const output = [stdout, stderr, result.error?.message ?? ""].filter(text => text.length > 0).join("\n").trim();
-      executions.push({ command: redact(command), passed, status, output: redact(output), stdout, stderr, exitCode: result.status, durationMs: Math.round(performance.now() - started) });
+      const output = [stdout.text, stderr.text, result.error?.message ?? ""].filter(text => text.length > 0).join("\n").trim();
+      executions.push({
+        command: redact(command), passed, status, output: redact(output), stdout: stdout.text, stderr: stderr.text,
+        ...(stdout.truncated || stderr.truncated ? { outputTruncated: true } : {}),
+        exitCode: result.status, durationMs: Math.round(performance.now() - started)
+      });
     } catch (error: unknown) {
       executions.push({ command: redact(command), passed: false, status: "error", output: redact(error instanceof Error ? error.message : "Command execution failed."), stdout: "", stderr: "", exitCode: null, durationMs: Math.round(performance.now() - started) });
     }

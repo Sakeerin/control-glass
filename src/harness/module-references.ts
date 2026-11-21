@@ -1,24 +1,27 @@
 import type ts from "typescript";
-import { loadTypeScript } from "./source-analysis.js";
+import { isolatedTypeScriptProgram, loadTypeScript, typeScriptCompilerDirectives } from "./source-analysis.js";
 
 export interface ModuleReference { readonly specifier: string | null; readonly position: number; }
 type NativeBinding = { readonly kind: "commonjs-module" | "node-module" | "factory" } | { readonly kind: "loader"; readonly boundArguments: readonly ts.Expression[] };
 
 export function collectModuleReferences(sourceFile: ts.SourceFile): ModuleReference[] {
   const ts = loadTypeScript();
-  const references: ModuleReference[] = [];
+  const references: ModuleReference[] = sourceFile.referencedFiles.map(reference => ({
+    specifier: /^(?:\.|[\\/]|[A-Za-z]:)/.test(reference.fileName) ? reference.fileName.replaceAll("\\", "/") : "./" + reference.fileName.replaceAll("\\", "/"),
+    position: reference.pos
+  }));
+  for (const reference of sourceFile.typeReferenceDirectives) references.push({ specifier: reference.fileName, position: reference.pos });
+  for (const dependency of sourceFile.amdDependencies) references.push({ specifier: dependency.path, position: 0 });
+  const directivePositions = typeScriptCompilerDirectives(sourceFile);
+  for (const range of ts.getLeadingCommentRanges(sourceFile.text, 0) ?? []) {
+    if (!directivePositions.has(range.pos) || range.kind !== ts.SyntaxKind.MultiLineCommentTrivia) continue;
+    for (const match of sourceFile.text.slice(range.pos, range.end).matchAll(/@jsximportsource\s+([^\s*]+)/gi)) {
+      if (match[1]) references.push({ specifier: match[1], position: range.pos + match.index });
+    }
+  }
   let checker: ts.TypeChecker | undefined;
   function symbolAt(node: ts.Identifier): ts.Symbol | undefined {
-    if (checker === undefined) {
-      const host: ts.CompilerHost = {
-        getSourceFile: file => file === sourceFile.fileName ? sourceFile : undefined,
-        getDefaultLibFileName: () => "", writeFile: () => undefined, getCurrentDirectory: () => "",
-        getDirectories: () => [], fileExists: file => file === sourceFile.fileName,
-        readFile: file => file === sourceFile.fileName ? sourceFile.text : undefined,
-        getCanonicalFileName: file => file, useCaseSensitiveFileNames: () => true, getNewLine: () => "\n"
-      };
-      checker = ts.createProgram([sourceFile.fileName], { noLib: true, noResolve: true }, host).getTypeChecker();
-    }
+    checker ??= isolatedTypeScriptProgram(sourceFile).getTypeChecker();
     return checker.getSymbolAtLocation(node);
   }
   function unwrap(node: ts.Expression): ts.Expression {

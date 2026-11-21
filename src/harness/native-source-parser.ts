@@ -24,6 +24,12 @@ function parseNative(executable: string, args: readonly string[], source: string
   return result.stdout;
 }
 
+export function checkGoSyntax(source: string): void {
+  const result = spawnSync("gofmt", ["-e"], { input: source, encoding: "utf8", timeout: 10_000, maxBuffer: 16 * 1024 * 1024, windowsHide: true });
+  if (result.error || result.status !== 0) throw new Error("NATIVE_SOURCE_PARSER_FAILED: gofmt");
+  if (!/^(?:\s|\/\/[^\n]*\n|\/\*(?:[^*]|\*(?!\/))*\*\/)*package\s/u.test(result.stdout)) throw new Error("GO_PACKAGE_CLAUSE_REQUIRED");
+}
+
 export function parsePythonSource(source: string): z.infer<typeof PythonSchema> {
   const script = `import ast,io,json,re,sys,token,tokenize
 source=sys.stdin.buffer.read().decode("utf-8")

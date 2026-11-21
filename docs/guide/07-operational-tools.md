@@ -7,9 +7,9 @@ control-glass doctor
 control-glass doctor --json
 ```
 
-Doctor checks the running Node.js version, Git and its committed baseline, test-lock availability, configuration, detected language parsers and the executables required by the resolved verification commands. Command overrides determine which verification tools are required. TypeScript's default compiler command requires an installation in the consumer's `node_modules/typescript`; PHP's default commands require `vendor/bin/phpstan` and `vendor/bin/phpunit`.
+Doctor checks Node.js, Git and its committed baseline, test-lock availability, configuration, detected language parsers, and the executables required by the resolved verification commands. When `tsconfig.json` exists, `configuration:typescript` uses the same configuration loader as Dune, even with custom verification commands. TypeScript's default compiler command requires an installation in the consumer's `node_modules/typescript`. PHP's default commands require `vendor/bin/phpstan` and `vendor/bin/phpunit`.
 
-The probes parse fixed source snippets and inspect executable availability. Doctor does not execute project source or configured scripts, install packages, initialize Git, rewrite locks or generate artifacts. Python requires 3.10+ and PHP requires 8.2+ with tokenizer; Go requires 1.22+. Go parsing uses Control Glass's built-in lexical analyzer. Node.js 22 is the CI runtime; the preflight rejects Node versions below 18. Doctor cannot prove that an arbitrary script's internal dependencies are installed. Complex shell commands are reported as requiring attention instead of being executed.
+The probes parse fixed source snippets and inspect executable availability. Doctor does not execute project source or configured scripts, install packages, initialize Git, rewrite locks or generate artifacts. Python requires 3.10+, PHP requires 8.2+ with tokenizer, and Go requires 1.22+ with `gofmt` on `PATH`. Go preview and autofix use `gofmt` to validate source without executing it. Node.js 22 is the CI runtime. The preflight rejects Node versions below 18. Doctor cannot prove that an arbitrary script's internal dependencies are installed. Complex shell commands are reported as requiring attention instead of being executed.
 
 JSON output includes `schemaVersion`, `ready` and `checks`. Each check has an `id`, `status`, `detail` and optional `remediation`. Exit code 0 means ready; 1 means attention is required. Doctor does not replace verification or check locked file hashes against a trusted baseline.
 
@@ -22,6 +22,8 @@ git apply cleanup.patch
 ```
 
 Preview produces a unified diff on stdout, using the same syntax validation and comment edit planning as `deslop --fix`. It preserves line endings and missing final newlines. It does not write source or artifacts. `--fix` and `--preview` are mutually exclusive; unknown and repeated flags fail before any edit.
+
+TypeScript validation includes `.d.ts` files and does not emit JavaScript. Preview and autofix preserve active compiler directives such as triple-slash references and JSX pragmas. Dune continues to report suppression directives and checks compiler references against architectural boundaries.
 
 Inspect the command's exit status and stderr before applying a captured patch. Invalid source or remaining slop produces exit code 1. If patch context contains a recognized secret, the displayed patch is redacted and is **not applicable**. The library and MCP return `applicable: false`, `redacted: true` and a `PATCH_REDACTED` issue for that change. A preview may contain valid patches for other files when one file fails validation; it never applies them automatically.
 
@@ -37,6 +39,8 @@ control-glass history --run 12345678-1234-4234-8234-123456789abc --json
 Each verification creates a fresh UUID v4 `runId` and report `schemaVersion: "1.0.0"`. Both successful and unsuccessful runs are retained as `.control-glass/evidence/<runId>.json`; the last completed publication also replaces `.control-glass/evidence-latest.json`. Records are published atomically without overwriting an existing run ID. History is excluded from the source digest and does not change verification inputs. Records are retained until explicitly removed; `--limit` controls display, not retention. Reports contain redacted command output and diagnostic text. Valid structural IDs, schema/version fields, timestamps and provenance hashes remain intact during redaction.
 
 Keep generated reports out of Git while retaining the approved test lock. Add `.control-glass/evidence/` and `.control-glass/evidence-latest.json` to the consumer project's `.gitignore`.
+
+Evidence stores at most 128 KiB per command stream and 256 KiB of streams per gate. Logs are redacted before shortening. When a stream exceeds its budget, the report retains the beginning and end where space permits and sets `outputTruncated: true` on the command. The exit code and pass/fail result are unchanged. Writers and history readers use the same 16 MiB limit for the serialized report. A report that still exceeds that limit fails publication with `ARTIFACT_SIZE_LIMIT_EXCEEDED`.
 
 `verify --json` emits exactly one JSON document on stdout with no progress output. It returns exit code 0 for success and 1 for failed verification. Argument or publication errors return a JSON error with `schemaVersion`, `overallPassed: false` and `error: { code, message }`; such an error may have no run ID. A publication failure is an operation failure even if all gates passed. A history record may already exist if publishing the latest pointer subsequently fails.
 

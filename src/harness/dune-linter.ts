@@ -2,7 +2,7 @@ import { isDirectExecution } from "./runtime.js";
 import fs from "node:fs";
 import path from "node:path";
 import ts from "typescript";
-import { typeScriptComments } from "./source-analysis.js";
+import { typeScriptComments, typeScriptCompilerDirectives, typeScriptSyntaxErrors } from "./source-analysis.js";
 import { loadCompilerOptions, resolveProjectImport } from "./module-resolver.js";
 import { loadFeatureMap } from "./project-config.js";
 import { collectModuleReferences, containsUncheckedType } from "./module-references.js";
@@ -61,9 +61,11 @@ function getLineNumber(sourceFile: ts.SourceFile, pos: number): number {
 }
 
 function checkNoComments(sourceFile: ts.SourceFile, relativePath: string): LintViolation[] {
-  return typeScriptComments(sourceFile).map(range => {
+  const directives = typeScriptCompilerDirectives(sourceFile);
+  return typeScriptComments(sourceFile).flatMap(range => {
     const suppression = /@ts-ignore|@ts-expect-error|@ts-nocheck|eslint-disable/.test(sourceFile.text.slice(range.start, range.end));
-    return { file: relativePath, line: getLineNumber(sourceFile, range.start), ruleId: suppression ? "DUNE_NO_LINTER_SUPPRESSION" : "DUNE_NO_COMMENTS", message: suppression ? "Compiler and linter suppression is prohibited." : "Use expressive names instead of source comments." };
+    if (!suppression && directives.has(range.start)) return [];
+    return [{ file: relativePath, line: getLineNumber(sourceFile, range.start), ruleId: suppression ? "DUNE_NO_LINTER_SUPPRESSION" : "DUNE_NO_COMMENTS", message: suppression ? "Compiler and linter suppression is prohibited." : "Use expressive names instead of source comments." }];
   });
 }
 
@@ -216,8 +218,7 @@ export function runDuneLinter(rootDir: string = process.cwd()): {
         scriptKind
       );
 
-      const syntax = ts.transpileModule(content, { fileName: relativePath, reportDiagnostics: true, compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, jsx: ts.JsxEmit.Preserve } }).diagnostics ?? [];
-      for (const diagnostic of syntax.filter(item => item.category === ts.DiagnosticCategory.Error)) {
+      for (const diagnostic of typeScriptSyntaxErrors(sourceFile)) {
         violations.push({ file: relativePath, line: getLineNumber(sourceFile, diagnostic.start ?? 0), ruleId: "DUNE_INVALID_SYNTAX", message: ts.flattenDiagnosticMessageText(diagnostic.messageText, " ") });
       }
       violations.push(...checkNoComments(sourceFile, relativePath));

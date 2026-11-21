@@ -2,8 +2,8 @@ import { isDirectExecution } from "./runtime.js";
 import fs from "node:fs";
 import path from "node:path";
 import ts from "typescript";
-import { typeScriptComments, replaceSourceRanges } from "./source-analysis.js";
-import { parsePythonSource, parsePhpTokens } from "./native-source-parser.js";
+import { typeScriptComments, typeScriptCompilerDirectives, typeScriptSyntaxErrors, replaceSourceRanges } from "./source-analysis.js";
+import { checkGoSyntax, parsePythonSource, parsePhpTokens } from "./native-source-parser.js";
 import { REPORT_SCHEMA_VERSION } from "../core/operations/contracts.js";
 import { createSecretRedactor, redactReportStrings } from "./secret-redaction.js";
 import {
@@ -34,23 +34,22 @@ export interface DeslopReport {
   readonly issues: readonly SlopIssue[];
 }
 
-function stripCommentsFromText(sourceText: string, fileName: string): { readonly cleanedText: string; readonly removedCount: number } {
-  const sourceFile = ts.createSourceFile(fileName, sourceText, ts.ScriptTarget.Latest, true, fileName.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
-  const ranges = typeScriptComments(sourceFile);
-  return { cleanedText: replaceSourceRanges(sourceText, ranges), removedCount: ranges.length };
-}
-
 function planCommentEdit(content: string, file: string, language: SupportedLanguage): { readonly cleanedText: string; readonly removedCount: number } {
   if (language === "typescript") {
-    const stripped = stripCommentsFromText(content, file);
-    const diagnostics = ts.transpileModule(stripped.cleanedText, {
-      fileName: file, reportDiagnostics: true,
-      compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, jsx: ts.JsxEmit.Preserve }
-    }).diagnostics ?? [];
-    if (diagnostics.some(diagnostic => diagnostic.category === ts.DiagnosticCategory.Error)) throw new Error("INVALID_SOURCE");
-    return stripped;
+    const scriptKind = file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+    const source = ts.createSourceFile(file, content, ts.ScriptTarget.Latest, true, scriptKind);
+    if (typeScriptSyntaxErrors(source).length > 0) throw new Error("INVALID_SOURCE");
+    const directives = typeScriptCompilerDirectives(source);
+    const ranges = typeScriptComments(source).filter(range => !directives.has(range.start));
+    if (ranges.length === 0) return { cleanedText: content, removedCount: 0 };
+    const cleanedText = replaceSourceRanges(content, ranges);
+    const edited = ts.createSourceFile(file, cleanedText, ts.ScriptTarget.Latest, true, scriptKind);
+    if (typeScriptSyntaxErrors(edited).length > 0) throw new Error("INVALID_SOURCE");
+    return { cleanedText, removedCount: ranges.length };
   }
+  if (language === "go") checkGoSyntax(content);
   const stripped = stripNonTsComments(content, language);
+  if (language === "go" && stripped.removedCount > 0) checkGoSyntax(stripped.cleanedText);
   if (language === "python" && parsePythonSource(content).canonicalAst !== parsePythonSource(stripped.cleanedText).canonicalAst) throw new Error("AUTOFIX_CHANGED_EXECUTABLE_SYNTAX");
   if (language === "php") parsePhpTokens(stripped.cleanedText);
   return stripped;

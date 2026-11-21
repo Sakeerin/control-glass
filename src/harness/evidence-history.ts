@@ -6,6 +6,8 @@ import { parseEvidence } from "./evidence-schema.js";
 import { writeJsonArtifact } from "./artifact-writer.js";
 import { redactReportStrings } from "./secret-redaction.js";
 
+const MAX_EVIDENCE_BYTES = 16 * 1024 * 1024;
+
 export interface EvidenceHistoryOptions { readonly limit?: number; }
 export interface EvidenceHistoryEntry { readonly runId: RunId; readonly timestamp: string; readonly overallPassed: boolean; }
 export interface EvidenceHistoryReport {
@@ -32,8 +34,8 @@ export function persistEvidence(rootDir: string, artifact: EmpiricalEvidenceArti
   const record = safePath(rootDir, "evidence", parsed.value + ".json");
   const latest = safePath(rootDir, "evidence-latest.json");
   fs.mkdirSync(directory, { recursive: true });
-  writeJsonArtifact(record, artifact, { exclusive: true });
-  writeJsonArtifact(latest, artifact);
+  writeJsonArtifact(record, artifact, { exclusive: true, maxBytes: MAX_EVIDENCE_BYTES });
+  writeJsonArtifact(latest, artifact, { maxBytes: MAX_EVIDENCE_BYTES });
 }
 
 export function readEvidenceRun(rootDir: string, runId: RunId): EmpiricalEvidenceArtifact {
@@ -43,7 +45,7 @@ export function readEvidenceRun(rootDir: string, runId: RunId): EmpiricalEvidenc
   const descriptor = fs.openSync(record, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0));
   try {
     const stat = fs.fstatSync(descriptor);
-    if (!stat.isFile() || stat.size > 16 * 1024 * 1024) throw new Error("INVALID_EVIDENCE_RECORD");
+    if (!stat.isFile() || stat.size > MAX_EVIDENCE_BYTES) throw new Error("INVALID_EVIDENCE_RECORD");
     const evidence = parseEvidence(JSON.parse(fs.readFileSync(descriptor, "utf8")));
     if (evidence.runId !== parsed.value) throw new Error("INVALID_EVIDENCE_RECORD");
     return redactReportStrings(evidence);

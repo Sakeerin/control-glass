@@ -32,6 +32,42 @@ export function typeScriptComments(sourceFile: ts.SourceFile): readonly SourceRa
   return [...ranges.values()].sort((a, b) => a.start - b.start);
 }
 
+export function isolatedTypeScriptProgram(sourceFile: ts.SourceFile): ts.Program {
+  const ts = loadTypeScript();
+  const host: ts.CompilerHost = {
+    getSourceFile: file => file === sourceFile.fileName ? sourceFile : undefined,
+    getDefaultLibFileName: () => "",
+    writeFile: () => undefined,
+    getCurrentDirectory: () => "",
+    getDirectories: () => [],
+    fileExists: file => file === sourceFile.fileName,
+    readFile: file => file === sourceFile.fileName ? sourceFile.text : undefined,
+    getCanonicalFileName: file => file,
+    useCaseSensitiveFileNames: () => true,
+    getNewLine: () => "\n"
+  };
+  return ts.createProgram([sourceFile.fileName], { noLib: true, noResolve: true, noEmit: true, types: [] }, host);
+}
+
+export function typeScriptSyntaxErrors(sourceFile: ts.SourceFile): readonly ts.DiagnosticWithLocation[] {
+  const ts = loadTypeScript();
+  return isolatedTypeScriptProgram(sourceFile).getSyntacticDiagnostics(sourceFile).filter(item => item.category === ts.DiagnosticCategory.Error);
+}
+
+export function typeScriptCompilerDirectives(sourceFile: ts.SourceFile): ReadonlySet<number> {
+  const ts = loadTypeScript();
+  const directives = new Set<number>();
+  for (const range of ts.getLeadingCommentRanges(sourceFile.text, 0) ?? []) {
+    const comment = sourceFile.text.slice(range.pos, range.end);
+    if (/^\/\/\/\s*<(?:reference|amd-dependency|amd-module)\s/i.test(comment) ||
+        /^\/\/\/?\s*@ts-check(?:\s|$)/i.test(comment) ||
+        (comment.startsWith("/*") && /@(?:jsx|jsxfrag|jsximportsource|jsxruntime)\s+\S/i.test(comment))) {
+      directives.add(range.pos);
+    }
+  }
+  return directives;
+}
+
 export function replaceSourceRanges(text: string, ranges: readonly SourceRange[]): string {
   let result = "";
   let cursor = 0;

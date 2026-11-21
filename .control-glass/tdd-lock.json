@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-11-08T04:19:21.157Z",
+  "updatedAt": "2026-11-21T02:37:38.006Z",
   "files": {
     "src/core/contracts.ts": "b4a7079cd58b8ac815dce0dd338ce02d8d48e2b7407e541bbfe602a57d91aef5",
     "src/core/operations/contracts.ts": "9c4965d68bbf90436d999595b7260ed8a1c43c90b86e11738efff1523e4d0cff",
@@ -15,6 +15,7 @@
     "tests/operational-fixtures.contract.ts": "4d32c3320f9eceeff9d9cfc7ab2e143b6911515be1c1e4a7dc4f332a91d7d7cc",
     "tests/polyglot-contracts.spec.ts": "6d2114edc734b647f91e1613750c5d0af7e753d57332dc2397ac95d5afde4960",
     "tests/polyglot-engine.spec.ts": "b159c59f102d00ddfc184a945d0fae4c43b989712f3dabc9f8d5d963bfa9fda9",
+    "tests/post-review.spec.ts": "50b5cdff29cf17875af2a1f4919eecc6ad48659a53323232be8e5691391e4d98",
     "tests/provenance-coverage.spec.ts": "d018a0af77ccb91e1d1079c13888aead865f37896b94daedbc7809f1d6fc6962",
     "tests/review-fixtures.contract.ts": "c8a024ac26fdd9bedf2bd9dfbf2aee8e58bf28e490bd782463f924cdc19ef4a4",
     "tests/runtime-hardening.spec.ts": "934aea48b6acda04dbcf50e453173160c238b12dafa69dd6dc1f05d7eeb5682b",
