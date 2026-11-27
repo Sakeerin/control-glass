@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { createRunId, REPORT_SCHEMA_VERSION } from "../core/operations/contracts.js";
-import type { EmpiricalEvidenceArtifact } from "./control-glass.js";
+import type { CommandGateResult, EmpiricalEvidenceArtifact } from "./control-glass.js";
 
 const count = z.number().int().nonnegative();
 const strings = z.array(z.string());
@@ -35,9 +35,31 @@ const evidence = z.object({
   phase3Orchestration: z.object({ changedFiles: strings, impactedFeatures: z.array(z.object({ id: z.string(), name: z.string(), tier, riskReason: z.string() })), recommendedTier: tier, routingDecision: z.string(), status: z.enum(["known", "unavailable"]), errors: strings })
 });
 
+function consistentCommandGate(gate: CommandGateResult): boolean {
+  if (gate.passed !== (gate.status === "passed")) return false;
+  if (gate.commands.length === 0) return gate.status === "skipped" || gate.status === "error";
+  for (const command of gate.commands) {
+    if (command.passed !== (command.status === "passed") || command.status === "skipped") return false;
+    if (command.passed && command.exitCode !== 0) return false;
+    if (command.status === "failed" && (command.exitCode === 0 || command.exitCode === null)) return false;
+  }
+  const expected = gate.commands.some(command => command.status === "error") ? "error"
+    : gate.commands.every(command => command.passed) ? "passed" : "failed";
+  return gate.status === expected;
+}
+
 export function parseEvidence(value: unknown): EmpiricalEvidenceArtifact {
   const parsed = evidence.parse(value);
   const gates = parsed.gates;
   if (gates.duneAstLinter.violationCount !== gates.duneAstLinter.violations.length || gates.deslopEngine.issueCount !== gates.deslopEngine.issues.length || gates.safetyAndSecretGate.findingCount !== gates.safetyAndSecretGate.findings.length) throw new Error("INVALID_EVIDENCE_COUNTS");
+  const diff = parsed.phase3Orchestration;
+  const passed = Object.values(gates).every(gate => gate.passed) && parsed.errors.length === 0 && diff.status === "known";
+  if (parsed.overallPassed !== passed || (passed && !/^[a-f0-9]{64}$/.test(parsed.provenance.sourceTreeHash)) ||
+    (diff.status === "known") !== (diff.errors.length === 0) ||
+    !consistentCommandGate(gates.typecheck) || !consistentCommandGate(gates.unitAndContractTests) ||
+    (gates.duneAstLinter.passed && gates.duneAstLinter.violationCount > 0) ||
+    (gates.deslopEngine.passed && gates.deslopEngine.issueCount > 0) ||
+    (gates.safetyAndSecretGate.passed && gates.safetyAndSecretGate.findingCount > 0) ||
+    (gates.tddContractLock.passed && gates.tddContractLock.violations.length > 0)) throw new Error("INCONSISTENT_EVIDENCE");
   return parsed;
 }

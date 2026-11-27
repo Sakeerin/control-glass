@@ -97,6 +97,6 @@ export { createRunId, REPORT_SCHEMA_VERSION, type RunId } from "./core/operation
 export { runDoctor, type DoctorCheck, type DoctorReport } from "./harness/doctor.js";
 export { previewDeslop, type DeslopPreviewOptions, type DeslopPreviewChange, type DeslopPreviewReport } from "./harness/deslop.js";
 export {
-  compareEvidenceRuns, listEvidenceHistory, readEvidenceRun, type EvidenceHistoryOptions, type EvidenceHistoryEntry,
+  auditEvidenceHistory, compareEvidenceRuns, listEvidenceHistory, readEvidenceRun, type EvidenceHistoryOptions, type EvidenceHistoryEntry,
   type EvidenceHistoryReport, type EvidenceComparisonRun, type EvidenceGateComparison, type EvidenceComparisonReport
 } from "./harness/evidence-history.js";

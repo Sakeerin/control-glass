@@ -68,17 +68,35 @@ export function typeScriptCompilerDirectives(sourceFile: ts.SourceFile): Readonl
   return directives;
 }
 
-export function replaceSourceRanges(text: string, ranges: readonly SourceRange[]): string {
+export function replaceSourceRanges(text: string, ranges: readonly SourceRange[], nonLineBreaks = /[^\r\n]/g): string {
   let result = "";
   let cursor = 0;
   for (const range of ranges) {
     if (range.start < cursor) continue;
     result += text.slice(cursor, range.start);
-    const whitespace = text.slice(range.start, range.end).replace(/[^\r\n]/g, " ");
+    const whitespace = text.slice(range.start, range.end).replace(nonLineBreaks, " ");
     result += range.replacement === undefined ? whitespace : range.replacement + whitespace.slice(range.replacement.length);
     cursor = range.end;
   }
   return result + text.slice(cursor);
+}
+
+function cgoPreambleStarts(text: string, maskedImports: string, comments: readonly SourceRange[]): Set<number> {
+  const anchors = new Set<number>();
+  for (const match of maskedImports.matchAll(/\bimport\s*(?:@|\(([^)]*)\))/g)) {
+    const group = match[1];
+    if (group === undefined || /^\s*@\s*;?\s*$/.test(group)) anchors.add(match.index);
+    for (const token of match[0].matchAll(/@/g)) anchors.add(match.index + token.index);
+  }
+  const protectedStarts = new Set<number>();
+  const gap = /^[ \t\r]*(?:\n[ \t\r]*)?/;
+  for (let i = comments.length - 1; i >= 0; i--) {
+    const comment = comments[i];
+    if (!comment) continue;
+    const next = comment.end + (gap.exec(text.slice(comment.end))?.[0].length ?? 0);
+    if (anchors.has(next) || protectedStarts.has(next)) protectedStarts.add(comment.start);
+  }
+  return protectedStarts;
 }
 
 export function tokenizeNonTypeScript(text: string, language: "python" | "go" | "php"): {
@@ -108,6 +126,7 @@ export function tokenizeNonTypeScript(text: string, language: "python" | "go" | 
   }
   const comments: SourceRange[] = [];
   const strings: SourceRange[] = [];
+  const directives = new Set<number>();
   let index = 0;
   while (index < text.length) {
     const current = text[index];
@@ -129,9 +148,8 @@ export function tokenizeNonTypeScript(text: string, language: "python" | "go" | 
       let end = text.indexOf("\n", index);
       if (end === -1) end = text.length;
       const comment = text.slice(index, end).trim();
-      const directive = (index === 0 && comment.startsWith("#!")) ||
-        /^\/\/(?:go:[a-z][a-z0-9]*(?:\s|$)|line\s| \+build\b)/.test(comment);
-      if (!directive) comments.push({ start: index, end });
+      if (/^\/\/(?:go:[a-z][a-z0-9]*(?:\s|$)|line\s|export\s| \+build\b)/.test(comment)) directives.add(index);
+      comments.push({ start: index, end });
       index = end;
       continue;
     }
@@ -144,5 +162,12 @@ export function tokenizeNonTypeScript(text: string, language: "python" | "go" | 
     }
     index++;
   }
-  return { comments, code: replaceSourceRanges(text, [...strings, ...comments].sort((a, b) => a.start - b.start)) };
+  const hidden = [...strings, ...comments].sort((a, b) => a.start - b.start);
+  const code = replaceSourceRanges(text, hidden);
+  if (text.includes('"C"') && comments.length > 0) {
+    const imports = strings.map(range => ({ ...range, replacement: text.slice(range.start, range.end) === '"C"' ? "@" : "?" }));
+    const maskedImports = replaceSourceRanges(text, [...imports, ...comments].sort((a, b) => a.start - b.start));
+    for (const start of cgoPreambleStarts(text, maskedImports, comments)) directives.add(start);
+  }
+  return { comments: comments.filter(range => !directives.has(range.start)), code };
 }

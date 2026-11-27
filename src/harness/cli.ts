@@ -5,7 +5,7 @@ import { isDirectExecution } from "./runtime.js";
 import { createSecretRedactor, redactedJson } from "./secret-redaction.js";
 import { createRunId, REPORT_SCHEMA_VERSION } from "../core/operations/contracts.js";
 import { runDoctor } from "./doctor.js";
-import { compareEvidenceRuns, listEvidenceHistory, readEvidenceRun } from "./evidence-history.js";
+import { auditEvidenceHistory, compareEvidenceRuns, listEvidenceHistory, readEvidenceRun } from "./evidence-history.js";
 import {
   buildVendorRequestPayload,
   createVendorModelConfig,
@@ -166,7 +166,7 @@ Commands:
   vendors         Inspect supported AI vendor adapters (Anthropic Claude, OpenAI, Gemini, Ollama/OpenRouter)
   doctor          Check runtimes, parsers, Git, locks and configured tools without running project scripts (--json)
   verify          Run full verification and retain evidence (--base <ref> --head <ref> --json)
-  history         List evidence (--limit 1..100), read (--run <runId>), or compare <beforeRunId> <afterRunId>; supports --json
+  history         List evidence (--limit 1..100), read (--run <runId>), audit, or compare <beforeRunId> <afterRunId>. Supports --json
   lint            Run Polyglot Dune AST Linter (No-Comment, Boundary Lock, No-Any, No-Console, Strict-Types)
   deslop          Detect AI slop; --preview [--changed] shows a validated patch, --fix applies comment cleanup
   map             Auto-generate Polyglot AST Dependency & Export Graph (.control-glass/dependency-graph.json)
@@ -285,7 +285,7 @@ function runCli(): void {
         else {
           console.log("Before: " + report.before.runId + " " + (report.before.overallPassed ? "PASS" : "FAIL") + " (" + report.before.durationMs + " ms, " + report.before.reviewTier + ")");
           console.log("After:  " + report.after.runId + " " + (report.after.overallPassed ? "PASS" : "FAIL") + " (" + report.after.durationMs + " ms, " + report.after.reviewTier + ")");
-          console.log("Source digest changed: " + (report.sourceChanged ? "yes" : "no"));
+          console.log("Source digest changed: " + (report.sourceChanged === null ? "unknown" : report.sourceChanged ? "yes" : "no"));
           for (const gate of report.gates) {
             const duration = gate.durationDeltaMs === null ? "" : " (" + (gate.durationDeltaMs > 0 ? "+" : "") + gate.durationDeltaMs + " ms)";
             console.log("  " + gate.gate + ": " + gate.beforeStatus + " -> " + gate.afterStatus + duration);
@@ -293,7 +293,8 @@ function runCli(): void {
         }
         break;
       }
-      const args = parseReportArguments(process.argv.slice(3), ["--run", "--limit"]);
+      const audit = process.argv[3] === "audit";
+      const args = audit ? parseReportArguments(process.argv.slice(4)) : parseReportArguments(process.argv.slice(3), ["--run", "--limit"]);
       const selected = args.values["--run"];
       const limit = args.values["--limit"];
       if (selected !== undefined && limit !== undefined) throw new Error("CONFLICTING_HISTORY_ARGUMENTS");
@@ -303,7 +304,7 @@ function runCli(): void {
         console.log(redactedJson(readEvidenceRun(cwd, parsed.value)));
       } else {
         if (limit !== undefined && !/^\d+$/.test(limit)) throw new Error("INVALID_HISTORY_LIMIT");
-        const report = listEvidenceHistory(cwd, limit === undefined ? {} : { limit: Number(limit) });
+        const report = audit ? auditEvidenceHistory(cwd) : listEvidenceHistory(cwd, limit === undefined ? {} : { limit: Number(limit) });
         if (args.json) console.log(redactedJson(report));
         else {
           for (const run of report.runs) console.log(run.timestamp + " " + run.runId + " " + (run.overallPassed ? "PASS" : "FAIL"));

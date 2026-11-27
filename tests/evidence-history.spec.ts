@@ -17,7 +17,7 @@ function seededHistory(): string {
   fs.mkdirSync(directory, { recursive: true });
   for (const file of fs.readdirSync(directory)) if (file.endsWith(".json")) fs.unlinkSync(path.join(directory, file));
   for (const [id, timestamp, passed] of [[FIRST, "2026-01-01T00:00:00.000Z", true], [SECOND, "2026-01-02T00:00:00.000Z", false]] as const) {
-    write(root, ".control-glass/evidence/" + id + ".json", JSON.stringify({ ...actual, schemaVersion: "1.0.0", runId: id, timestamp, overallPassed: passed }));
+    write(root, ".control-glass/evidence/" + id + ".json", JSON.stringify({ ...actual, schemaVersion: "1.0.0", runId: id, timestamp, overallPassed: passed, errors: passed ? [] : ["SOURCE_CHANGED_DURING_VERIFICATION"] }));
   }
   return root;
 }

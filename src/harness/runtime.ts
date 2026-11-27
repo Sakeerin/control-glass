@@ -1,11 +1,13 @@
-import path from "node:path";
-import { pathToFileURL } from "node:url";
+import fs from "node:fs";
+import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 import { type Result, ok, err } from "../core/contracts.js";
 
 export function isDirectExecution(moduleUrl: string): boolean {
   const entry = process.argv[1];
-  return entry !== undefined && pathToFileURL(path.resolve(entry)).href === moduleUrl;
+  if (!entry || !moduleUrl.startsWith("file:")) return false;
+  try { return fs.realpathSync.native(entry) === fs.realpathSync.native(fileURLToPath(moduleUrl)); }
+  catch { return false; }
 }
 
 export function readGit(rootDir: string, args: readonly string[]): Result<string, "GIT_UNAVAILABLE"> {

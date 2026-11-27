@@ -1,23 +1,19 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { runControlGlass } from "../src/harness/control-glass.js";
+import * as verification from "../src/harness/control-glass.js";
 import { writeTddLockManifest } from "../src/harness/tdd-guard.js";
 import { repository, write, commit } from "./review-fixtures.contract.js";
 
 const commandConfig = JSON.stringify({ staticCheckCommands: ["node --version"], testCommands: ["node --version"] });
+const { runControlGlass } = verification;
+const { hashProjectSource: sourceHash } = verification as typeof verification & { hashProjectSource(root: string): string };
 
 function project(entries: Readonly<Record<string, string>> = {}): string {
   const root = repository({ "src/value.ts": "export const value = 1;\n", "control-glass.config.json": commandConfig, ...entries });
   writeTddLockManifest(root, { phase: "spec-freeze" });
   commit(root, "baseline");
   return root;
-}
-
-function sourceHash(root: string): string {
-  const evidence = runControlGlass(root, { silent: true });
-  expect(evidence.overallPassed).toBe(true);
-  return evidence.provenance.sourceTreeHash;
 }
 
 function expectContentChanges(paths: readonly string[]): void {
@@ -32,6 +28,13 @@ function expectContentChanges(paths: readonly string[]): void {
 }
 
 describe("Verification input provenance", () => {
+  it("publishes the exact digest of the verified tree on a successful run", () => {
+    const root = project();
+    const evidence = runControlGlass(root, { silent: true });
+    expect(evidence.overallPassed).toBe(true);
+    expect(evidence.provenance.sourceTreeHash).toBe(sourceHash(root));
+  });
+
   it("covers workflows and YAML, TOML, INI, CFG, and XML configuration", () => {
     expectContentChanges([".github/workflows/verify.yml", ".github/actions/check/action.yaml", "pyproject.toml", "mypy.ini", "setup.cfg", "phpunit.xml"]);
   }, 30_000);

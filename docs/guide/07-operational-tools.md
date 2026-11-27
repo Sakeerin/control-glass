@@ -27,6 +27,8 @@ Use `control-glass deslop --preview --changed` to limit the scan and patch to so
 
 TypeScript validation includes `.d.ts` files and does not emit JavaScript. Preview and autofix preserve active compiler directives such as triple-slash references and JSX pragmas. Dune continues to report suppression directives and checks compiler references against architectural boundaries.
 
+TypeScript comment edits preserve Unicode line and paragraph separators, including those that affect a `return` statement. Go comment edits preserve cgo preambles attached to `import "C"` and cgo export directives.
+
 Inspect the command's exit status and stderr before applying a captured patch. Invalid source or remaining slop produces exit code 1. If patch context contains a recognized secret, the displayed patch is redacted and is **not applicable**. The library and MCP return `applicable: false`, `redacted: true` and a `PATCH_REDACTED` issue for that change. A preview may contain valid patches for other files when one file fails validation; it never applies them automatically.
 
 ## Versioned evidence and machine output
@@ -35,6 +37,7 @@ Inspect the command's exit status and stderr before applying a captured patch. I
 control-glass verify --json
 control-glass verify --base origin/main --head HEAD --json
 control-glass history --limit 10 --json
+control-glass history audit --json
 control-glass history --run 12345678-1234-4234-8234-123456789abc --json
 ```
 
@@ -50,7 +53,11 @@ History lists newest timestamps first, using run ID as a tie breaker. The defaul
 
 Readers validate record schema and embedded ID against the requested filename. Malformed records make listing unsuccessful with `INVALID_EVIDENCE_RECORD`, while valid runs remain visible. Unsupported schemas and missing records fail direct reads. Symlinked evidence directories and record paths are refused. Legacy `evidence-latest.json` files remain untouched and are not backfilled into history.
 
+History readers check command exit codes, gate statuses, findings and errors for consistency with the recorded outcome. Each verification refreshes the summary index in `.control-glass/evidence/history.idx`. Listing checks file metadata and reads the full records for the requested page and for entries that are new, changed or missing from the index. Older workspaces can list their runs immediately. To validate every record independently of the index, run `control-glass history audit --json` or call `auditEvidenceHistory(projectRoot)`. The audit returns all valid summaries and exits with code 1 if it finds an invalid record.
+
 Compare two saved reports by supplying the baseline first and the comparison run second.
+
+If either record lacks a SHA-256 digest, the CLI shows `unknown` for the source comparison. JSON and MCP return `sourceChanged: null`. Two available digests produce a boolean.
 
 ```bash
 control-glass history compare "$BEFORE_RUN_ID" "$AFTER_RUN_ID"
@@ -89,6 +96,7 @@ if (baseline.ok) {
 | `control_glass_deslop` | `{ "preview": true, "changedOnly": true }` | Preview limited to Git changes. Omit `changedOnly` for the full preview. |
 | `control_glass_verify_gates` | Optional `baseRef`, `headRef` | Full versioned evidence; `isError` reflects verification |
 | `control_glass_evidence_history` | Optional `limit` or `runId` | History list or complete report; `isError` reflects retrieval, including list corruption |
+| `control_glass_evidence_audit` | None | Complete validation of all saved records with valid summaries and per-file issues |
 | `control_glass_evidence_compare` | `beforeRunId`, `afterRunId` | Status, provenance and timing deltas for two saved runs |
 
 Invalid MCP arguments return JSON-RPC error `-32602`. Reading a failed historical run returns `isError: false`. MCP tool responses remain JSON text content and do not write protocol progress to stdout.

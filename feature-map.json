@@ -51,18 +51,18 @@
       "riskReason": "Shares validated comment edit planning with autofix and marks secret-redacted patches as non-applicable.",
       "entrypoints": ["src/harness/deslop.ts", "src/harness/runtime.ts", "src/harness/cli.ts", "src/harness/mcp-server.ts"],
       "contracts": ["src/core/operations/contracts.ts"],
-      "tests": ["tests/deslop-preview.spec.ts", "tests/history-compare-and-changed-preview.spec.ts", "tests/post-review.spec.ts", "tests/operational-fixtures.contract.ts"],
+      "tests": ["tests/deslop-preview.spec.ts", "tests/history-compare-and-changed-preview.spec.ts", "tests/cli-deslop-evidence-regressions.spec.ts", "tests/post-review.spec.ts", "tests/operational-fixtures.contract.ts"],
       "domOrUiSelectors": [],
       "verificationCommand": "npm run verify"
     },
     {
       "id": "versioned-evidence-history",
-      "name": "Versioned Run Evidence, History and JSON CLI",
+      "name": "Versioned Run Evidence, Indexed History, Audit and JSON CLI",
       "tier": "Tier 2",
-      "riskReason": "Persists redacted reports with validated run IDs, atomically publishes records, and validates saved records when listing, reading, or comparing runs.",
+      "riskReason": "Publishes redacted reports, checks outcome consistency, indexes historical summaries and audits complete records.",
       "entrypoints": ["src/harness/control-glass.ts", "src/harness/evidence-history.ts", "src/harness/evidence-schema.ts", "src/harness/artifact-writer.ts", "src/harness/secret-redaction.ts", "src/harness/cli.ts", "src/harness/mcp-server.ts"],
       "contracts": ["src/core/operations/contracts.ts"],
-      "tests": ["tests/evidence-history.spec.ts", "tests/history-compare-and-changed-preview.spec.ts", "tests/post-review.spec.ts", "tests/operational-fixtures.contract.ts"],
+      "tests": ["tests/evidence-history.spec.ts", "tests/history-compare-and-changed-preview.spec.ts", "tests/cli-deslop-evidence-regressions.spec.ts", "tests/post-review.spec.ts", "tests/operational-fixtures.contract.ts"],
       "domOrUiSelectors": [],
       "verificationCommand": "npm run verify"
     },

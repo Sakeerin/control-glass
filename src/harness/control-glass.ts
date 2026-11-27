@@ -128,7 +128,7 @@ function attempt<T>(operation: () => T, fallback: T, errors: string[], name: str
   catch (error: unknown) { errors.push(name + ": " + createSecretRedactor()(error instanceof Error ? error.message : "Unexpected error")); return fallback; }
 }
 
-function hashProjectSource(rootDir: string): string {
+export function hashProjectSource(rootDir: string): string {
   const hash = crypto.createHash("sha256").update("control-glass-provenance-v2\0");
   for (const file of collectProvenanceFiles(rootDir)) {
     const contentHash = crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");

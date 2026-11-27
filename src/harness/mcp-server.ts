@@ -5,7 +5,7 @@ import { runPerformanceBenchmark } from "./bench.js";
 import { runControlGlass } from "./control-glass.js";
 import { runDeslopEngine, previewDeslop } from "./deslop.js";
 import { runDoctor } from "./doctor.js";
-import { compareEvidenceRuns, listEvidenceHistory, readEvidenceRun } from "./evidence-history.js";
+import { auditEvidenceHistory, compareEvidenceRuns, listEvidenceHistory, readEvidenceRun } from "./evidence-history.js";
 import { createRunId } from "../core/operations/contracts.js";
 import { analyzeDiffAndTier } from "./diff-reviewer.js";
 import { detectProjectLanguages } from "./polyglot-engine.js";
@@ -41,6 +41,7 @@ export const CONTROL_GLASS_MCP_TOOLS = [
   { name: "control_glass_doctor", description: "Read-only runtime, parser and tool diagnosis. Does not run configured project scripts or install packages.", inputSchema: EMPTY_INPUT_SCHEMA },
   { name: "control_glass_evidence_history", description: "Read-only evidence history; list newest runs or retrieve a complete run. A retrieved failed run is a successful read.", inputSchema: { type: "object", properties: { limit: { type: "integer", minimum: 1, maximum: 100 }, runId: RUN_ID_INPUT_SCHEMA }, additionalProperties: false } },
   { name: "control_glass_evidence_compare", description: "Compare status, source digest and recorded timing between two saved runs.", inputSchema: { type: "object", properties: { beforeRunId: RUN_ID_INPUT_SCHEMA, afterRunId: RUN_ID_INPUT_SCHEMA }, required: ["beforeRunId", "afterRunId"], additionalProperties: false } },
+  { name: "control_glass_evidence_audit", description: "Read and validate every saved evidence record.", inputSchema: EMPTY_INPUT_SCHEMA },
   { name: "control_glass_diff_tier", description: "Classifies the complete requested diff. Classification alone does not approve a merge.", inputSchema: DIFF_INPUT_SCHEMA },
   { name: "control_glass_bench", description: "Runs runtime and memory benchmarks.", inputSchema: EMPTY_INPUT_SCHEMA },
   { name: "control_glass_detect_languages", description: "Detects project source languages.", inputSchema: EMPTY_INPUT_SCHEMA }
@@ -109,6 +110,12 @@ export function handleMcpRequest(req: JsonRpcRequest, rootDir: string = process.
           payload = report;
           isError = !report.passed;
         }
+        break;
+      }
+      case "control_glass_evidence_audit": {
+        const report = auditEvidenceHistory(rootDir);
+        payload = report;
+        isError = !report.passed;
         break;
       }
       case "control_glass_evidence_compare": {

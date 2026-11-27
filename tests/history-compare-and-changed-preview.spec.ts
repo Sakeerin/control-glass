@@ -23,7 +23,9 @@ function savedRun(runId: RunId, passed: boolean, durationMs: number): EmpiricalE
     schemaVersion: "1.0.0", runId, timestamp: "2026-11-01T00:00:00.000Z", durationMs: durationMs + 10,
     detectedLanguages: ["typescript"], overallPassed: passed, errors: [],
     gates: {
-      typecheck: { passed: true, status: "skipped", output: "", commands: [] },
+      typecheck: passed
+        ? { passed: true, status: "passed", output: diagnostic, commands }
+        : { passed: false, status: "skipped", output: "No configured command.", commands: [] },
       duneAstLinter: { passed: true, checkedFiles: 0, violationCount: 0, violations: [] },
       deslopEngine: { passed: true, scannedFiles: 0, cleanedCommentCount: 0, issueCount: 0, issues: [] },
       safetyAndSecretGate: { passed: true, scannedFiles: 0, findingCount: 0, findings: [] },

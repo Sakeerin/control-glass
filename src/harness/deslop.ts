@@ -42,7 +42,7 @@ function planCommentEdit(content: string, file: string, language: SupportedLangu
     const directives = typeScriptCompilerDirectives(source);
     const ranges = typeScriptComments(source).filter(range => !directives.has(range.start));
     if (ranges.length === 0) return { cleanedText: content, removedCount: 0 };
-    const cleanedText = replaceSourceRanges(content, ranges);
+    const cleanedText = replaceSourceRanges(content, ranges, /[^\r\n\u2028\u2029]/g);
     const edited = ts.createSourceFile(file, cleanedText, ts.ScriptTarget.Latest, true, scriptKind);
     if (typeScriptSyntaxErrors(edited).length > 0) throw new Error("INVALID_SOURCE");
     return { cleanedText, removedCount: ranges.length };
