@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-11-27T10:44:41.595Z",
+  "updatedAt": "2026-12-14T10:42:46.594Z",
   "files": {
     "src/core/contracts.ts": "b4a7079cd58b8ac815dce0dd338ce02d8d48e2b7407e541bbfe602a57d91aef5",
     "src/core/operations/contracts.ts": "9c4965d68bbf90436d999595b7260ed8a1c43c90b86e11738efff1523e4d0cff",
@@ -7,6 +7,7 @@
     "tests/audit-hardening.spec.ts": "d6710504c6c5c032427af902ad1a6adacdb2d2c5c2bbd84cc10567dead32e45a",
     "tests/cli-deslop-evidence-regressions.spec.ts": "22d9ea24ffc2862f5f68281e3ed7f0b8a0068e841e6b2674c8adf5de02e20d98",
     "tests/control-regressions.spec.ts": "fd0e39376052a000343388ef0c015f4595657168825b16e313c0d6119234e338",
+    "tests/deslop-edit-safety.spec.ts": "d32b1641befa345806e844aa8a40a921a9ca268d9e55d78cb203ed289982ff70",
     "tests/deslop-preview.spec.ts": "feda01ce50ef375597d22fa85f2060995069c44f17c09e2b61936d3cdd42fd84",
     "tests/diff-paths.spec.ts": "7b240645cc12b32ced2a5b3c9d11af3ea6b430355515f79317d4d78309103088",
     "tests/doctor.spec.ts": "7cafe58b038860131f672de953f9b497cfd0de40734dfaf3bdc0f952cdb988be",

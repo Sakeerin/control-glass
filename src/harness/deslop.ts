@@ -2,6 +2,8 @@ import { isDirectExecution, readGit, readGitWorkingPaths } from "./runtime.js";
 import fs from "node:fs";
 import path from "node:path";
 import ts from "typescript";
+import { TextDecoder } from "node:util";
+import { protectedEditPaths } from "./tdd-guard.js";
 import { typeScriptComments, typeScriptCompilerDirectives, typeScriptSyntaxErrors, replaceSourceRanges } from "./source-analysis.js";
 import { checkGoSyntax, parsePythonSource, parsePhpTokens } from "./native-source-parser.js";
 import { REPORT_SCHEMA_VERSION } from "../core/operations/contracts.js";
@@ -106,27 +108,10 @@ function changedPreviewFiles(rootDir: string): readonly string[] {
 
 export function previewDeslop(rootDir: string = process.cwd(), options: DeslopPreviewOptions = {}): DeslopPreviewReport {
   const files = options.changedOnly ? changedPreviewFiles(rootDir) : collectPolyglotSourceFiles(rootDir);
-  const changes: DeslopPreviewChange[] = [];
-  const issues: DeslopPreviewReport["issues"][number][] = [...scanDeslopFiles(rootDir, files, false).issues];
-  const redact = createSecretRedactor();
-  let proposedCommentCount = 0;
-  for (const absolute of files) {
-    const file = path.relative(rootDir, absolute).split(path.sep).join("/");
-    const language = detectLanguageFromFile(absolute);
-    if (language === null) continue;
-    try {
-      const content = fs.readFileSync(absolute, "utf8");
-      const plan = planCommentEdit(content, file, language);
-      if (plan.cleanedText === content) continue;
-      const rawPatch = unifiedPatch(file, content, plan.cleanedText);
-      const patch = redact(rawPatch);
-      const redacted = patch !== rawPatch;
-      changes.push({ file: redact(file), patch, applicable: !redacted, redacted });
-      proposedCommentCount += plan.removedCount;
-      if (redacted) issues.push({ file, line: 1, kind: "PATCH_REDACTED", description: "The displayed patch contains redactions and cannot be applied." });
-    } catch {
-      if (!issues.some(issue => issue.file === file && issue.kind === "INVALID_SOURCE")) issues.push({ file, line: 1, kind: "INVALID_SOURCE", description: "Source parsing or autofix validation failed; no patch was generated." });
-    }
+  const { report, changes, proposedCommentCount } = processDeslopFiles(rootDir, files, "preview");
+  const issues: DeslopPreviewReport["issues"][number][] = [...report.issues];
+  for (const change of changes) {
+    if (change.redacted) issues.push({ file: change.file, line: 1, kind: "PATCH_REDACTED", description: "The displayed patch contains redactions and cannot be applied." });
   }
   return redactReportStrings({ schemaVersion: REPORT_SCHEMA_VERSION, passed: issues.length === 0, scannedFiles: files.length, proposedCommentCount, changes, issues });
 }
@@ -157,112 +142,129 @@ function isTrivialPassThroughFunction(node: ts.FunctionDeclaration): boolean {
   });
 }
 
-function scanDeslopFiles(rootDir: string, allFiles: readonly string[], autoFixComments: boolean): DeslopReport {
-  const issues: SlopIssue[] = [];
-  let cleanedCommentCount = 0;
-
-  for (const absPath of allFiles) {
-    const relPath = path.relative(rootDir, absPath).split(path.sep).join("/");
+function scanDeslopSource(content: string, relPath: string, lang: SupportedLanguage, issues: SlopIssue[]): void {
+  if (lang === "typescript") {
     const isHarness = relPath.startsWith("src/harness/");
-    const lang = detectLanguageFromFile(absPath);
-    let content = fs.readFileSync(absPath, "utf8");
+    const scriptKind = relPath.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+    const sf = ts.createSourceFile(
+      relPath,
+      content,
+      ts.ScriptTarget.Latest,
+      true,
+      scriptKind
+    );
 
-    if (lang === "typescript") {
-      if (autoFixComments) {
-        let stripped: ReturnType<typeof planCommentEdit>;
-        try { stripped = planCommentEdit(content, relPath, lang); }
-        catch {
-          issues.push({ file: relPath, line: 1, kind: "INVALID_SOURCE", description: "Autofix refused because the resulting source has syntax errors." });
-          continue;
-        }
-        if (stripped.removedCount > 0) {
-          fs.writeFileSync(absPath, stripped.cleanedText, "utf8");
-          content = stripped.cleanedText;
-          cleanedCommentCount += stripped.removedCount;
-        }
+    const visit = (node: ts.Node): void => {
+      if (ts.isCatchClause(node) && node.block.statements.length === 0 && !isHarness) {
+        const line = sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
+        issues.push({
+          file: relPath,
+          line,
+          kind: "EMPTY_CATCH_BLOCK",
+          description:
+            "Swallowing exceptions via an empty catch block is AI slop. Return an explicit err(...) Result."
+        });
       }
 
-      const scriptKind = relPath.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
-      const sf = ts.createSourceFile(
-        relPath,
-        content,
-        ts.ScriptTarget.Latest,
-        true,
-        scriptKind
-      );
-
-      const visit = (node: ts.Node): void => {
-        if (ts.isCatchClause(node) && node.block.statements.length === 0 && !isHarness) {
-          const line = sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
-          issues.push({
-            file: relPath,
-            line,
-            kind: "EMPTY_CATCH_BLOCK",
-            description:
-              "Swallowing exceptions via an empty catch block is AI slop. Return an explicit err(...) Result."
-          });
-        }
-
-        if (ts.isDebuggerStatement(node)) {
-          const line = sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
-          issues.push({
-            file: relPath,
-            line,
-            kind: "DEBUG_LEFTOVER",
-            description: "Leftover debugger statement detected."
-          });
-        }
-
-        if (ts.isFunctionDeclaration(node) && isTrivialPassThroughFunction(node)) {
-          const line = sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
-          const fnName = node.name?.text ?? "anonymous";
-          issues.push({
-            file: relPath,
-            line,
-            kind: "TRIVIAL_PASS_THROUGH_WRAPPER",
-            description: `Function '${fnName}' is a redundant 1-to-1 pass-through wrapper. Call the underlying function directly.`
-          });
-        }
-
-        ts.forEachChild(node, visit);
-      };
-
-      visit(sf);
-    } else if (lang === "python" || lang === "go" || lang === "php") {
-      try {
-        if (autoFixComments) {
-          const stripped = planCommentEdit(content, relPath, lang);
-          if (stripped.removedCount > 0) {
-            fs.writeFileSync(absPath, stripped.cleanedText, "utf8");
-            content = stripped.cleanedText;
-            cleanedCommentCount += stripped.removedCount;
-          }
-        }
-        const nonTsFindings = scanNonTsSlop(content, relPath, lang);
-        for (const f of nonTsFindings) {
-          issues.push({
-            file: f.file,
-            line: f.line,
-            kind: f.kind,
-            description: f.description
-          });
-        }
-      } catch {
-        issues.push({ file: relPath, line: 1, kind: "INVALID_SOURCE", description: "Native source parsing or autofix validation failed; no unvalidated edit was written." });
+      if (ts.isDebuggerStatement(node)) {
+        const line = sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
+        issues.push({
+          file: relPath,
+          line,
+          kind: "DEBUG_LEFTOVER",
+          description: "Leftover debugger statement detected."
+        });
       }
+
+      if (ts.isFunctionDeclaration(node) && isTrivialPassThroughFunction(node)) {
+        const line = sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
+        const fnName = node.name?.text ?? "anonymous";
+        issues.push({
+          file: relPath,
+          line,
+          kind: "TRIVIAL_PASS_THROUGH_WRAPPER",
+          description: `Function '${fnName}' is a redundant 1-to-1 pass-through wrapper. Call the underlying function directly.`
+        });
+      }
+
+      ts.forEachChild(node, visit);
+    };
+
+    visit(sf);
+  } else {
+    issues.push(...scanNonTsSlop(content, relPath, lang).map(({ file, line, kind, description }) => ({ file, line, kind, description })));
+  }
+}
+
+const strictUtf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+
+function editableUtf8(bytes: Buffer, language: SupportedLanguage): string | null {
+  if (bytes.includes(0)) return null;
+  let text: string;
+  try { text = strictUtf8.decode(bytes); }
+  catch { return null; }
+  if (language === "python") {
+    const [first = "", second = ""] = text.replace(/^\uFEFF/, "").split(/\r\n|[\r\n]/, 2);
+    const cookie = /^[ \t\f]*#[^\r\n]*?coding[:=][ \t]*([-\w.]+)/;
+    const declared = cookie.exec(first) ?? (/^[ \t\f]*(?:#|$)/.test(first) ? cookie.exec(second) : null);
+    if (declared) {
+      const encoding = declared[1]?.toLowerCase().replace(/_/g, "-") ?? "";
+      const canonical = encoding === "utf-8" || encoding.startsWith("utf-8-");
+      if (!canonical && (text.startsWith("\uFEFF") || !["utf8", "utf", "u8", "cp65001"].includes(encoding))) return null;
     }
   }
+  return text;
+}
 
-  return {
-    passed: issues.length === 0,
-    scannedFiles: allFiles.length,
-    cleanedCommentCount,
-    issues
-  };
+function processDeslopFiles(rootDir: string, files: readonly string[], mode: "scan" | "preview" | "fix") {
+  const protectedFiles = mode === "scan" ? new Set<string>() : protectedEditPaths(rootDir, files);
+  const issues: SlopIssue[] = [];
+  const changes: DeslopPreviewChange[] = [];
+  const redact = createSecretRedactor();
+  let cleanedCommentCount = 0;
+  let proposedCommentCount = 0;
+  for (const absolute of files) {
+    const file = path.relative(rootDir, absolute).split(path.sep).join("/");
+    const language = detectLanguageFromFile(absolute);
+    if (!language) continue;
+    const editable = mode !== "scan" && !protectedFiles.has(absolute);
+    const bytes = fs.readFileSync(absolute);
+    const original = editable ? editableUtf8(bytes, language) : bytes.toString("utf8");
+    if (original === null) {
+      issues.push({ file, line: 1, kind: "INVALID_SOURCE", description: "Unsupported or invalid source encoding. Deslop edits UTF-8 source only." });
+      continue;
+    }
+    const prefix = language === "python" && original.startsWith("\uFEFF") ? "\uFEFF" : "";
+    let content = original.slice(prefix.length);
+    try {
+      if (mode !== "fix") scanDeslopSource(content, file, language, issues);
+      if (editable) {
+        const plan = planCommentEdit(content, file, language);
+        if (plan.removedCount > 0) {
+          const edited = prefix + plan.cleanedText;
+          if (mode === "fix") {
+            fs.writeFileSync(absolute, edited, "utf8");
+            cleanedCommentCount += plan.removedCount;
+            content = plan.cleanedText;
+          } else {
+            const rawPatch = unifiedPatch(file, original, edited);
+            const patch = redact(rawPatch);
+            changes.push({ file: redact(file), patch, applicable: patch === rawPatch, redacted: patch !== rawPatch });
+            proposedCommentCount += plan.removedCount;
+          }
+        }
+      }
+      if (mode === "fix") scanDeslopSource(content, file, language, issues);
+    } catch {
+      issues.push({ file, line: 1, kind: "INVALID_SOURCE", description: "Source processing failed during parsing, edit validation or file access." });
+    }
+  }
+  const report: DeslopReport = { passed: issues.length === 0, scannedFiles: files.length, cleanedCommentCount, issues };
+  return { report, changes, proposedCommentCount };
 }
 
 export function runDeslopEngine(rootDir: string = process.cwd(), autoFixComments = false): DeslopReport {
-  return scanDeslopFiles(rootDir, collectPolyglotSourceFiles(rootDir), autoFixComments);
+  return processDeslopFiles(rootDir, collectPolyglotSourceFiles(rootDir), autoFixComments ? "fix" : "scan").report;
 }
 
 export function parseDeslopMode(args: readonly string[]): { readonly mode: "scan" | "fix" | "preview"; readonly changedOnly: boolean } {

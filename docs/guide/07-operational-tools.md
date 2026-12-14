@@ -29,6 +29,10 @@ TypeScript validation includes `.d.ts` files and does not emit JavaScript. Previ
 
 TypeScript comment edits preserve Unicode line and paragraph separators, including those that affect a `return` statement. Go comment edits preserve cgo preambles attached to `import "C"` and cgo export directives.
 
+Preview and fix accept UTF-8 source, including a UTF-8 BOM. They check Python encoding declarations on the first two physical lines. A Latin-1 declaration, malformed UTF-8 or a UTF-16 file produces an encoding diagnostic and leaves the file's bytes intact. Other eligible files in the same run can still be edited.
+
+Both edit modes honor the TDD guard's test, fixture and contract naming rules, configured `testLockFiles`, and files recorded in the lock manifest. The same protection applies to `--preview --changed` and calls from a Git subdirectory. Protected files within the scan can still produce diagnostics.
+
 Inspect the command's exit status and stderr before applying a captured patch. Invalid source or remaining slop produces exit code 1. If patch context contains a recognized secret, the displayed patch is redacted and is **not applicable**. The library and MCP return `applicable: false`, `redacted: true` and a `PATCH_REDACTED` issue for that change. A preview may contain valid patches for other files when one file fails validation; it never applies them automatically.
 
 ## Versioned evidence and machine output

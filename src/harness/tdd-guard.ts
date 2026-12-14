@@ -17,22 +17,63 @@ const LOCK_FILE_REL_PATH = ".control-glass/tdd-lock.json";
 function digest(text: string): string {
   return crypto.createHash("sha256").update(text.replace(/\r\n/g, "\n"), "utf8").digest("hex");
 }
+function conventionalLockInput(root: string, file: string): boolean {
+  return isTestFile(path.basename(file)) || isContractFile(path.basename(file)) ||
+    path.relative(root, file).split(path.sep).slice(0, -1).some(segment => /^(?:tests?|specs?|__tests__|fixtures|__fixtures__)$/.test(segment));
+}
+
+function configuredLockFiles(root: string): string[] {
+  const declared = loadCommandConfig(root).testLockFiles;
+  if (declared === undefined) return [];
+  const files = [path.join(root, "control-glass.config.json")];
+  for (const relative of declared) {
+    const absolute = path.resolve(root, relative);
+    const within = path.relative(root, absolute);
+    if (path.isAbsolute(relative) || path.win32.isAbsolute(relative) || within === ".." || within.startsWith(".." + path.sep) || path.isAbsolute(within)) throw new Error("INVALID_TEST_LOCK_INPUT: " + relative);
+    files.push(absolute);
+  }
+  return files;
+}
+
 function lockedFiles(rootDir: string): string[] {
   const root = path.resolve(rootDir);
   const inventory = collectSafetyFiles(root);
-  const files = inventory.filter(file => isTestFile(path.basename(file)) || isContractFile(path.basename(file)) ||
-    path.relative(root, file).split(path.sep).slice(0, -1).some(segment => /^(?:tests?|specs?|__tests__|fixtures|__fixtures__)$/.test(segment)));
-  const declared = loadCommandConfig(root).testLockFiles;
-  if (declared !== undefined) {
-    for (const relative of declared) {
-      const absolute = path.resolve(root, relative);
-      const within = path.relative(root, absolute);
-      if (path.isAbsolute(relative) || path.win32.isAbsolute(relative) || within === ".." || within.startsWith(".." + path.sep) || path.isAbsolute(within) || !inventory.includes(absolute)) throw new Error("INVALID_TEST_LOCK_INPUT: " + relative);
-      files.push(absolute);
-    }
-    files.push(path.join(root, "control-glass.config.json"));
+  const files = inventory.filter(file => conventionalLockInput(root, file));
+  for (const file of configuredLockFiles(root)) {
+    if (!inventory.includes(file)) throw new Error("INVALID_TEST_LOCK_INPUT: " + path.relative(root, file));
+    files.push(file);
   }
   return [...new Set(files)].sort();
+}
+
+export function protectedEditPaths(rootDir: string, candidates: readonly string[]): ReadonlySet<string> {
+  let boundary = path.resolve(rootDir);
+  const directories = new Set<string>();
+  for (let dir = boundary; ; dir = path.dirname(dir)) {
+    directories.add(dir);
+    if (fs.existsSync(path.join(dir, LOCK_FILE_REL_PATH)) || fs.existsSync(path.join(dir, "control-glass.config.json"))) boundary = dir;
+    if (fs.existsSync(path.join(dir, ".git"))) { boundary = dir; break; }
+    if (path.dirname(dir) === dir) break;
+  }
+  const enclosing = new Set(directories);
+  for (const file of candidates) {
+    let dir = path.dirname(path.resolve(file));
+    while (!directories.has(dir)) { directories.add(dir); dir = path.dirname(dir); }
+  }
+  const key = (file: string): string => process.platform === "win32" ? file.toLowerCase() : file;
+  const declared = new Set<string>();
+  for (const dir of directories) {
+    const manifest = path.join(dir, LOCK_FILE_REL_PATH);
+    const hasManifest = fs.existsSync(manifest);
+    if (enclosing.has(dir) || hasManifest) {
+      for (const file of configuredLockFiles(dir)) declared.add(key(file));
+    }
+    if (hasManifest) {
+      const saved = ManifestSchema.parse(JSON.parse(fs.readFileSync(manifest, "utf8")));
+      for (const relative of Object.keys(saved.files)) declared.add(key(path.resolve(dir, relative)));
+    }
+  }
+  return new Set(candidates.filter(file => conventionalLockInput(boundary, file) || declared.has(key(path.resolve(file)))));
 }
 function fileDigest(file: string): string {
   const bytes = fs.readFileSync(file);
