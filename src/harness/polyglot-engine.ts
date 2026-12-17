@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { collectProjectFiles, isSourceFile, isTestFile } from "./file-inventory.js";
 import { tokenizeNonTypeScript, replaceSourceRanges } from "./source-analysis.js";
-import { parsePythonImports } from "./native-source-parser.js";
+import { goSyntaxDiagnostic, parsePythonImports } from "./native-source-parser.js";
 
 export type SupportedLanguage = "typescript" | "python" | "go" | "php";
 
@@ -11,6 +11,7 @@ export interface PolyglotViolation {
   readonly line: number;
   readonly language: SupportedLanguage;
   readonly ruleId:
+    | "DUNE_INVALID_SYNTAX"
     | "DUNE_NO_COMMENTS"
     | "DUNE_NO_LINTER_SUPPRESSION"
     | "DUNE_BOUNDARY_VIOLATION"
@@ -86,6 +87,10 @@ export function lintNonTsSourceText(
   const add = (ruleId: PolyglotViolation["ruleId"], line: number, message: string): void => {
     violations.push({ file: relativePath, line, language: lang, ruleId, message });
   };
+  if (lang === "go") {
+    const diagnostic = goSyntaxDiagnostic(sourceText);
+    if (diagnostic) add("DUNE_INVALID_SYNTAX", diagnostic.line, diagnostic.message);
+  }
   if (lang === "php" && !/declare\s*\(\s*strict_types\s*=\s*1\s*\)\s*;/.test(tokenized.code)) {
     add("DUNE_PHP_STRICT_TYPES_REQUIRED", 1, "PHP requires declare(strict_types=1).");
   }

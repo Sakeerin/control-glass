@@ -24,10 +24,24 @@ function parseNative(executable: string, args: readonly string[], source: string
   return result.stdout;
 }
 
-export function checkGoSyntax(source: string): void {
+export function goSyntaxDiagnostic(source: string): { readonly line: number; readonly message: string } | null {
   const result = spawnSync("gofmt", ["-e"], { input: source, encoding: "utf8", timeout: 10_000, maxBuffer: 16 * 1024 * 1024, windowsHide: true });
-  if (result.error || result.status !== 0) throw new Error("NATIVE_SOURCE_PARSER_FAILED: gofmt");
-  if (!/^(?:\s|\/\/[^\n]*\n|\/\*(?:[^*]|\*(?!\/))*\*\/)*package\s/u.test(result.stdout)) throw new Error("GO_PACKAGE_CLAUSE_REQUIRED");
+  if (result.error || result.status === null) {
+    return { line: 1, message: "Could not run gofmt. Check that Go is installed and gofmt is on PATH." };
+  }
+  if (result.status !== 0) {
+    const line = Number(/^<standard input>:(\d+):/m.exec(result.stderr)?.[1]);
+    return { line: Number.isSafeInteger(line) && line > 0 ? line : 1, message: "Invalid Go syntax. Run gofmt on this file for details." };
+  }
+  if (!/^(?:\s|\/\/[^\n]*\n|\/\*(?:[^*]|\*(?!\/))*\*\/)*package\s/u.test(result.stdout)) {
+    return { line: 1, message: "Go source files require a package clause." };
+  }
+  return null;
+}
+
+export function checkGoSyntax(source: string): void {
+  const diagnostic = goSyntaxDiagnostic(source);
+  if (diagnostic) throw new Error(diagnostic.message);
 }
 
 export function parsePythonSource(source: string): z.infer<typeof PythonSchema> {

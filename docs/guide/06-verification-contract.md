@@ -16,6 +16,8 @@ Evidence, dependency graphs, and benchmark reports are published through uniquel
 
 Node projects use their existing `npm test` script. TypeScript projects with `tsconfig.json` use the installed TypeScript compiler. Python uses `mypy` and `pytest`; Go uses `go vet` and `go test`; PHP uses the project's PHPStan and PHPUnit executables. Declare and install these tools in the consumer project.
 
+Dune checks every in-scope Go file for valid UTF-8, a package clause and Go syntax, even without a root `go.mod` or with Node-only commands. It sends source to `gofmt -e` on stdin without modifying files. Keep `gofmt` on `PATH`. If parsing fails or the tool cannot run, `lint` and `verify` report `DUNE_INVALID_SYNTAX`. Evidence includes the file and the first diagnostic line when available. Dune skips `_test.go` and ignored directories. Configure `go vet` and `go test` for type checks and test coverage.
+
 Override command selection explicitly with `control-glass.config.json`:
 
 ```json

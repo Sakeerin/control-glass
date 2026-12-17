@@ -2,8 +2,8 @@ import { isDirectExecution, readGit, readGitWorkingPaths } from "./runtime.js";
 import fs from "node:fs";
 import path from "node:path";
 import ts from "typescript";
-import { TextDecoder } from "node:util";
 import { protectedEditPaths } from "./tdd-guard.js";
+import { decodeUtf8Source } from "./text-decoder.js";
 import { typeScriptComments, typeScriptCompilerDirectives, typeScriptSyntaxErrors, replaceSourceRanges } from "./source-analysis.js";
 import { checkGoSyntax, parsePythonSource, parsePhpTokens } from "./native-source-parser.js";
 import { REPORT_SCHEMA_VERSION } from "../core/operations/contracts.js";
@@ -196,13 +196,9 @@ function scanDeslopSource(content: string, relPath: string, lang: SupportedLangu
   }
 }
 
-const strictUtf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
-
 function editableUtf8(bytes: Buffer, language: SupportedLanguage): string | null {
-  if (bytes.includes(0)) return null;
-  let text: string;
-  try { text = strictUtf8.decode(bytes); }
-  catch { return null; }
+  const text = decodeUtf8Source(bytes);
+  if (text === null) return null;
   if (language === "python") {
     const [first = "", second = ""] = text.replace(/^\uFEFF/, "").split(/\r\n|[\r\n]/, 2);
     const cookie = /^[ \t\f]*#[^\r\n]*?coding[:=][ \t]*([-\w.]+)/;

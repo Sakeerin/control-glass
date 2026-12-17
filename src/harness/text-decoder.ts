@@ -1,5 +1,13 @@
 import { TextDecoder } from "node:util";
 
+const strictUtf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+
+export function decodeUtf8Source(bytes: Buffer): string | null {
+  if (bytes.includes(0)) return null;
+  try { return strictUtf8.decode(bytes); }
+  catch { return null; }
+}
+
 export function decodeProjectText(bytes: Buffer): string | null {
   let encoding = "utf-8";
   let offset = 0;

@@ -2,6 +2,7 @@ import { isDirectExecution } from "./runtime.js";
 import fs from "node:fs";
 import path from "node:path";
 import ts from "typescript";
+import { decodeUtf8Source } from "./text-decoder.js";
 import { typeScriptComments, typeScriptCompilerDirectives, typeScriptSyntaxErrors } from "./source-analysis.js";
 import { loadCompilerOptions, resolveProjectImport } from "./module-resolver.js";
 import { loadFeatureMap } from "./project-config.js";
@@ -9,11 +10,13 @@ import { collectModuleReferences, containsUncheckedType } from "./module-referen
 import {
   collectPolyglotSourceFiles,
   detectLanguageFromFile,
-  lintNonTsSourceText
+  lintNonTsSourceText,
+  type SupportedLanguage
 } from "./polyglot-engine.js";
 
 export interface LintViolation {
   readonly file: string;
+  readonly language?: SupportedLanguage | undefined;
   readonly line: number;
   readonly ruleId:
     | "DUNE_NO_COMMENTS"
@@ -205,8 +208,12 @@ export function runDuneLinter(rootDir: string = process.cwd()): {
 
   for (const filePath of allFiles) {
     const relativePath = path.relative(rootDir, filePath).split(path.sep).join("/");
-    const content = fs.readFileSync(filePath, "utf8");
     const lang = detectLanguageFromFile(filePath);
+    const content = lang === "go" ? decodeUtf8Source(fs.readFileSync(filePath)) : fs.readFileSync(filePath, "utf8");
+    if (content === null) {
+      violations.push({ file: relativePath, language: "go", line: 1, ruleId: "DUNE_INVALID_SYNTAX", message: "Go source files require valid UTF-8 without NUL bytes." });
+      continue;
+    }
 
     if (lang === "typescript") {
       const scriptKind = relativePath.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
