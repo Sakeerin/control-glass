@@ -26,7 +26,9 @@ import {
 } from "./polyglot-engine.js";
 import { runSafetyGate } from "./safety-gate.js";
 import { verifyTddLock, writeTddLockManifest } from "./tdd-guard.js";
-import { runVendorSyncCommand, syncVendorConfigs } from "./vendor-sync.js";
+import { planVendorConfigs, runVendorSyncCommand } from "./vendor-sync.js";
+import { publishVendorFiles, readVendorFile } from "./vendor-files.js";
+import { planGitignore } from "./init-gitignore.js";
 
 const DEFAULT_FEATURE_MAP = {
   schemaVersion: "1.0.0",
@@ -83,9 +85,18 @@ export function initControlGlassProject(
   readonly createdFiles: readonly string[];
   readonly conflicts: readonly string[];
 } {
-  const vendorReport = syncVendorConfigs(targetDir, DEFAULT_AGENTS_MD);
-  if (vendorReport.conflicts.length > 0) return { createdFiles: [], conflicts: vendorReport.conflicts };
-  const created = [...vendorReport.generatedFiles];
+  const root = path.resolve(targetDir);
+  const lock = readVendorFile(root, ".control-glass/tdd-lock.json");
+  const ignore = planGitignore(root);
+  if (!ignore.ok) return { createdFiles: [], conflicts: [ignore.error] };
+  const { changes, generated, conflicts } = planVendorConfigs(root, DEFAULT_AGENTS_MD);
+  if (conflicts.length > 0) return { createdFiles: [], conflicts };
+  const created = [...generated];
+  if (ignore.value) {
+    changes.push(ignore.value);
+    created.push(ignore.value.relative);
+  }
+  publishVendorFiles(root, changes);
   const featureMapPath = path.join(targetDir, "feature-map.json");
   if (!fs.existsSync(featureMapPath)) {
     fs.writeFileSync(featureMapPath, JSON.stringify(DEFAULT_FEATURE_MAP, null, 2) + "\n", "utf8");
@@ -122,12 +133,12 @@ export function initControlGlassProject(
     }
   }
 
-  if (!fs.existsSync(path.join(targetDir, ".control-glass/tdd-lock.json"))) {
+  if (lock.original === undefined) {
     writeTddLockManifest(targetDir, { phase: "initialization" });
-    created.push(".control-glass/tdd-lock.json");
+    created.push(lock.relative);
   }
 
-  return { createdFiles: created, conflicts: vendorReport.conflicts };
+  return { createdFiles: created, conflicts };
 }
 
 function parseDiffArguments(args: readonly string[]): DiffOptions {
@@ -152,7 +163,7 @@ Usage:
   control-glass <command> [options]
 
 Commands:
-  init            Initialize Control Glass & multi-vendor configs in any repository (--lang python|go|php|all)
+  init            Set up Control Glass, vendor configs and .gitignore rules (--lang python|go|php|all)
   languages       Detect active project languages (.ts, .tsx, .py, .go, .php) and polyglot engines
   sync-vendors    Generate instruction files & slash commands for Claude, OpenAI, Cursor, Copilot, Windsurf & MCP
   mcp             Start the Control Glass MCP (Model Context Protocol) stdio server for any AI client

@@ -82,6 +82,7 @@
         "src/harness/auto-mapper.ts",
         "src/harness/bench.ts",
         "src/harness/cli.ts",
+        "src/harness/init-gitignore.ts",
         "src/harness/hook-installer.ts",
         "src/harness/file-inventory.ts",
         "src/harness/runtime.ts",
@@ -100,6 +101,7 @@
       ],
       "tests": [
         "tests/harness-guardrails.spec.ts",
+        "tests/init-gitignore.spec.ts",
         "tests/go-syntax-gate.spec.ts",
         "tests/runtime-hardening.spec.ts",
         "tests/verification-inputs.spec.ts",
@@ -130,6 +132,7 @@
       "tests": [
         "tests/multi-vendor.spec.ts",
         "tests/vendor-sync-transaction.spec.ts",
+        "tests/init-gitignore.spec.ts",
         "tests/runtime-hardening.spec.ts",
         "tests/verification-inputs.spec.ts",
         "tests/analysis-regressions.spec.ts",

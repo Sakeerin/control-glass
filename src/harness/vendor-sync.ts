@@ -58,8 +58,7 @@ function mergeMcpConfig(original: string | undefined): string {
   } catch { throw new Error("Invalid mcp_config.json. Expected a JSON object with an optional mcpServers object."); }
 }
 
-export function syncVendorConfigs(rootDir: string = process.cwd(), initialAgents = ""): VendorSyncReport {
-  const root = path.resolve(rootDir);
+export function planVendorConfigs(root: string, initialAgents: string) {
   const changes: VendorChange[] = [];
   const generated: string[] = [];
   const conflicts: string[] = [];
@@ -115,6 +114,12 @@ export function syncVendorConfigs(rootDir: string = process.cwd(), initialAgents
   copyDirectory(path.join(packageRoot, "agents"), "agents");
   const plugin = readVendorFile(root, "plugin.json");
   if (plugin.original === undefined) plan(plugin, fs.readFileSync(path.join(packageRoot, "plugin.json"), "utf8"));
+  return { changes, generated, conflicts };
+}
+
+export function syncVendorConfigs(rootDir: string = process.cwd(), initialAgents = ""): VendorSyncReport {
+  const root = path.resolve(rootDir);
+  const { changes, generated, conflicts } = planVendorConfigs(root, initialAgents);
   if (conflicts.length > 0) return { syncedTargets: [], generatedFiles: [], conflicts };
   publishVendorFiles(root, changes);
   return { syncedTargets: ["claude-code", "openai-codex", "cursor", "github-copilot", "windsurf", "antigravity"], generatedFiles: generated, conflicts };

@@ -44,6 +44,11 @@ This automatically creates:
 1. **`feature-map.json`** — Materialized Memory defining your architectural boundaries (`ui`, `features`, `core`) and feature risk tiers (`Tier 0 | 1 | 2`).
 2. **`AGENTS.md`** — Concise contract file instructing AI agents on allowed commands and non-negotiable rules.
 3. **`.control-glass/tdd-lock.json`** — Initial SHA-256 cryptographic lock manifest for your test suite and contracts.
+4. **`.gitignore`** — A managed block keeps generated Control Glass files out of Git while allowing the test lock to be committed.
+
+Run `npx control-glass init` again to update an existing project. The command keeps user rules outside the block and places the block last so earlier patterns such as `.control-glass/` or `*.json` do not hide the lock. Keep custom rules outside the `# control-glass:managed:start` and `# control-glass:managed:end` lines. If the markers are incomplete or duplicated, correct them before retrying. An explicitly locked `.gitignore` requires a separate approved spec change before its contents can be updated.
+
+Commit `.gitignore` and `.control-glass/tdd-lock.json` with your project. Initialization leaves the Git index and already tracked reports unchanged.
 
 ---
 
