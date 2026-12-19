@@ -3,6 +3,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
+import { publishVendorFiles, readVendorFile, type VendorChange, type VendorFile } from "./vendor-files.js";
+import { createSecretRedactor } from "./secret-redaction.js";
 
 export type SupportedVendorTarget =
   | "claude-code"
@@ -46,43 +48,53 @@ const CLAUDE_SLASH_COMMAND_MODE = `Route this task through the Control Glass eng
 4. Run \`npx control-glass verify\` and report the empirical verification result and Review Tier (\`Tier 0 | Tier 1 | Tier 2\`).
 `;
 
-export function syncVendorConfigs(rootDir: string = process.cwd()): VendorSyncReport {
+function mergeMcpConfig(original: string | undefined): string {
+  const schema = z.object({ mcpServers: z.record(z.unknown()).default({}) }).passthrough();
+  try {
+    const existing = schema.parse(original === undefined ? {} : JSON.parse(original));
+    const mcpServers = { ...existing.mcpServers };
+    if (!("control-glass" in mcpServers)) mcpServers["control-glass"] = { command: "npx", args: ["--no-install", "control-glass", "mcp"] };
+    return JSON.stringify({ ...existing, mcpServers }, null, 2) + "\n";
+  } catch { throw new Error("Invalid mcp_config.json. Expected a JSON object with an optional mcpServers object."); }
+}
+
+export function syncVendorConfigs(rootDir: string = process.cwd(), initialAgents = ""): VendorSyncReport {
+  const root = path.resolve(rootDir);
+  const changes: VendorChange[] = [];
   const generated: string[] = [];
   const conflicts: string[] = [];
   const start = "<!-- control-glass:managed:start -->";
   const end = "<!-- control-glass:managed:end -->";
-  const writeRel = (relative: string, content: string): void => {
-    const destination = path.join(rootDir, relative);
-    fs.mkdirSync(path.dirname(destination), { recursive: true });
-    if (!fs.existsSync(destination) || fs.readFileSync(destination, "utf8") !== content) fs.writeFileSync(destination, content, "utf8");
-    generated.push(relative);
+  const plan = (file: VendorFile, content: string): void => {
+    if (file.original !== content) changes.push({ ...file, content });
+    generated.push(file.relative);
   };
-  const writeManaged = (relative: string, content: string, prefix: string = ""): void => {
-    const destination = path.join(rootDir, relative);
-    const existing = fs.existsSync(destination) ? fs.readFileSync(destination, "utf8") : "";
+  const planManaged = (relative: string, content: string, prefix = ""): void => {
+    const file = readVendorFile(root, relative);
+    const existing = file.original ?? (relative === "AGENTS.md" ? initialAgents : "");
     const block = start + "\n" + content.trimEnd() + "\n" + end;
     const first = existing.indexOf(start);
-    const last = existing.indexOf(end, first);
-    if (first !== -1 && last === -1) { conflicts.push(relative); return; }
+    const last = existing.indexOf(end);
+    if ((first === -1) !== (last === -1) || first > last || first !== existing.lastIndexOf(start) || last !== existing.lastIndexOf(end)) {
+      conflicts.push(relative);
+      return;
+    }
     const next = first !== -1 ? existing.slice(0, first) + block + existing.slice(last + end.length)
       : existing.length > 0 ? existing.trimEnd() + "\n\n" + block + "\n" : prefix + block + "\n";
-    writeRel(relative, next);
+    plan(file, next);
   };
-  writeManaged("CLAUDE.md", UNIVERSAL_PROTOCOL_CORE);
-  writeManaged("AGENTS.md", UNIVERSAL_PROTOCOL_CORE);
-  writeManaged(".claude/commands/control-glass-mode.md", CLAUDE_SLASH_COMMAND_MODE);
-  writeManaged(".claude/commands/interrogate.md", "Read skills/interrogate/SKILL.md and agents/interrogator.md. Audit the current diff and verification evidence.");
-  writeManaged(".claude/commands/deslop.md", "Read skills/deslop/SKILL.md. Run control-glass deslop --fix and control-glass verify.");
-  writeManaged(".claude/commands/arena.md", "Read skills/arena/SKILL.md and compare validated contract designs.");
-  writeManaged(".cursor/rules/control-glass.mdc", UNIVERSAL_PROTOCOL_CORE, '---\ndescription: Control Glass verification contracts\nglobs: "**/*"\nalwaysApply: true\n---\n\n');
-  writeManaged(".github/copilot-instructions.md", UNIVERSAL_PROTOCOL_CORE);
-  writeManaged(".windsurfrules", UNIVERSAL_PROTOCOL_CORE);
-  writeManaged(".agent/rules/control-glass.md", UNIVERSAL_PROTOCOL_CORE);
-  const mcpPath = path.join(rootDir, "mcp_config.json");
-  const existingMcp = fs.existsSync(mcpPath) ? z.object({ mcpServers: z.record(z.unknown()).default({}) }).passthrough().parse(JSON.parse(fs.readFileSync(mcpPath, "utf8"))) : { mcpServers: {} };
-  const mcpServers = { ...existingMcp.mcpServers };
-  if (!("control-glass" in mcpServers)) mcpServers["control-glass"] = { command: "npx", args: ["--no-install", "control-glass", "mcp"] };
-  writeRel("mcp_config.json", JSON.stringify({ ...existingMcp, mcpServers }, null, 2) + "\n");
+  planManaged("CLAUDE.md", UNIVERSAL_PROTOCOL_CORE);
+  planManaged("AGENTS.md", UNIVERSAL_PROTOCOL_CORE);
+  planManaged(".claude/commands/control-glass-mode.md", CLAUDE_SLASH_COMMAND_MODE);
+  planManaged(".claude/commands/interrogate.md", "Read skills/interrogate/SKILL.md and agents/interrogator.md. Audit the current diff and verification evidence.");
+  planManaged(".claude/commands/deslop.md", "Read skills/deslop/SKILL.md. Run control-glass deslop --fix and control-glass verify.");
+  planManaged(".claude/commands/arena.md", "Read skills/arena/SKILL.md and compare validated contract designs.");
+  planManaged(".cursor/rules/control-glass.mdc", UNIVERSAL_PROTOCOL_CORE, '---\ndescription: Control Glass verification contracts\nglobs: "**/*"\nalwaysApply: true\n---\n\n');
+  planManaged(".github/copilot-instructions.md", UNIVERSAL_PROTOCOL_CORE);
+  planManaged(".windsurfrules", UNIVERSAL_PROTOCOL_CORE);
+  planManaged(".agent/rules/control-glass.md", UNIVERSAL_PROTOCOL_CORE);
+  const mcp = readVendorFile(root, "mcp_config.json");
+  plan(mcp, mergeMcpConfig(mcp.original));
   const packageRoot = fileURLToPath(new URL("../../", import.meta.url));
   const copyDirectory = (source: string, relative: string): void => {
     if (!fs.existsSync(source)) { conflicts.push(relative); return; }
@@ -91,24 +103,35 @@ export function syncVendorConfigs(rootDir: string = process.cwd()): VendorSyncRe
       const output = path.join(relative, entry.name);
       if (entry.isDirectory()) copyDirectory(input, output);
       else if (entry.isFile() && entry.name.endsWith(".md")) {
-        const destination = path.join(rootDir, output);
+        const file = readVendorFile(root, output);
         const content = fs.readFileSync(input, "utf8");
-        if (fs.existsSync(destination) && fs.readFileSync(destination, "utf8") !== content) conflicts.push(output);
-        else writeRel(output, content);
+        if (file.original !== undefined && file.original !== content) conflicts.push(output);
+        else plan(file, content);
       }
     }
   };
   copyDirectory(path.join(packageRoot, "skills"), "skills");
   copyDirectory(path.join(packageRoot, "skills"), ".agent/skills");
   copyDirectory(path.join(packageRoot, "agents"), "agents");
-  const pluginPath = path.join(rootDir, "plugin.json");
-  if (!fs.existsSync(pluginPath)) writeRel("plugin.json", fs.readFileSync(path.join(packageRoot, "plugin.json"), "utf8"));
+  const plugin = readVendorFile(root, "plugin.json");
+  if (plugin.original === undefined) plan(plugin, fs.readFileSync(path.join(packageRoot, "plugin.json"), "utf8"));
+  if (conflicts.length > 0) return { syncedTargets: [], generatedFiles: [], conflicts };
+  publishVendorFiles(root, changes);
   return { syncedTargets: ["claude-code", "openai-codex", "cursor", "github-copilot", "windsurf", "antigravity"], generatedFiles: generated, conflicts };
 }
 
-if (isDirectExecution(import.meta.url)) {
+export function runVendorSyncCommand(): void {
   const report = syncVendorConfigs();
+  if (report.conflicts.length > 0) throw new Error("Vendor sync cancelled. Conflicting files: " + report.conflicts.join(", "));
   console.log(
     `🌐 Synced Multi-Vendor AI configs (${report.syncedTargets.join(", ")}):\n  - ${report.generatedFiles.join("\n  - ")}`
   );
+}
+
+if (isDirectExecution(import.meta.url)) {
+  try { runVendorSyncCommand(); }
+  catch (error) {
+    console.error(createSecretRedactor()(error instanceof Error ? error.message : "Vendor sync failed."));
+    process.exitCode = 1;
+  }
 }

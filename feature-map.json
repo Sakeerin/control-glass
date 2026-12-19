@@ -121,6 +121,7 @@
       "entrypoints": [
         "src/vendors/llm-gateway.ts",
         "src/harness/vendor-sync.ts",
+        "src/harness/vendor-files.ts",
         "src/harness/mcp-server.ts"
       ],
       "contracts": [
@@ -128,6 +129,7 @@
       ],
       "tests": [
         "tests/multi-vendor.spec.ts",
+        "tests/vendor-sync-transaction.spec.ts",
         "tests/runtime-hardening.spec.ts",
         "tests/verification-inputs.spec.ts",
         "tests/analysis-regressions.spec.ts",

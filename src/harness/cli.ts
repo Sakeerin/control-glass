@@ -26,7 +26,7 @@ import {
 } from "./polyglot-engine.js";
 import { runSafetyGate } from "./safety-gate.js";
 import { verifyTddLock, writeTddLockManifest } from "./tdd-guard.js";
-import { syncVendorConfigs } from "./vendor-sync.js";
+import { runVendorSyncCommand, syncVendorConfigs } from "./vendor-sync.js";
 
 const DEFAULT_FEATURE_MAP = {
   schemaVersion: "1.0.0",
@@ -83,17 +83,13 @@ export function initControlGlassProject(
   readonly createdFiles: readonly string[];
   readonly conflicts: readonly string[];
 } {
-  const created: string[] = [];
+  const vendorReport = syncVendorConfigs(targetDir, DEFAULT_AGENTS_MD);
+  if (vendorReport.conflicts.length > 0) return { createdFiles: [], conflicts: vendorReport.conflicts };
+  const created = [...vendorReport.generatedFiles];
   const featureMapPath = path.join(targetDir, "feature-map.json");
   if (!fs.existsSync(featureMapPath)) {
     fs.writeFileSync(featureMapPath, JSON.stringify(DEFAULT_FEATURE_MAP, null, 2) + "\n", "utf8");
     created.push("feature-map.json");
-  }
-
-  const agentsMdPath = path.join(targetDir, "AGENTS.md");
-  if (!fs.existsSync(agentsMdPath)) {
-    fs.writeFileSync(agentsMdPath, DEFAULT_AGENTS_MD, "utf8");
-    created.push("AGENTS.md");
   }
 
   if (requestedLang === "python" || requestedLang === "all") {
@@ -125,9 +121,6 @@ export function initControlGlassProject(
       created.push(phpTemplate.targetPath);
     }
   }
-
-  const vendorReport = syncVendorConfigs(targetDir);
-  created.push(...vendorReport.generatedFiles);
 
   if (!fs.existsSync(path.join(targetDir, ".control-glass/tdd-lock.json"))) {
     writeTddLockManifest(targetDir, { phase: "initialization" });
@@ -215,7 +208,7 @@ function runCli(): void {
           : undefined;
       if (langVal !== undefined && !["typescript", "ts", "python", "go", "php", "all"].includes(langVal)) throw new Error("UNSUPPORTED_LANGUAGE");
       const res = initControlGlassProject(cwd, langVal);
-      if (res.conflicts.length > 0) { reportCliError("Preserved conflicting files: " + res.conflicts.join(", ")); process.exitCode = 1; }
+      if (res.conflicts.length > 0) throw new Error("Initialization cancelled. Conflicting files: " + res.conflicts.join(", "));
       console.log(`✅ Control Glass initialized (${res.createdFiles.length} files configured).`);
       break;
     }
@@ -226,11 +219,7 @@ function runCli(): void {
       break;
     }
     case "sync-vendors": {
-      const report = syncVendorConfigs(cwd);
-      if (report.conflicts.length > 0) { reportCliError("Preserved conflicting files: " + report.conflicts.join(", ")); process.exitCode = 1; }
-      console.log(
-        `🌐 Synced Multi-Vendor AI configs (${report.syncedTargets.join(", ")}):\n  - ${report.generatedFiles.join("\n  - ")}`
-      );
+      runVendorSyncCommand();
       break;
     }
     case "mcp": {
