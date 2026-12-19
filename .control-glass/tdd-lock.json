@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-19T06:35:57.990Z",
+  "updatedAt": "2026-12-19T07:10:03.096Z",
   "files": {
     "src/core/contracts.ts": "b4a7079cd58b8ac815dce0dd338ce02d8d48e2b7407e541bbfe602a57d91aef5",
     "src/core/operations/contracts.ts": "9c4965d68bbf90436d999595b7260ed8a1c43c90b86e11738efff1523e4d0cff",
@@ -16,6 +16,7 @@
     "tests/harness-guardrails.spec.ts": "4a94f32b86cec12001089dc857bfd065ca71b320a8e10e61f7c626993aa15737",
     "tests/history-compare-and-changed-preview.spec.ts": "566341e209b9829bd6b5b20026885d0d520ec7025ebac81e0f49d21c0d2480db",
     "tests/init-gitignore.spec.ts": "3b16cc91f3eb7ac61f3e2dceb42cec207e2e2835c6885ede507bdec4272c32da",
+    "tests/init-plugin-logo.spec.ts": "33de41a420f1bfb812896a691e90b2d01fb6ce3cb198601ce637b7350c498af2",
     "tests/multi-vendor.spec.ts": "f0ba1894a13092fe13bd9902650404463ce8da2f49140a655b7e46d322eeafff",
     "tests/operational-fixtures.contract.ts": "4d32c3320f9eceeff9d9cfc7ab2e143b6911515be1c1e4a7dc4f332a91d7d7cc",
     "tests/polyglot-contracts.spec.ts": "6d2114edc734b647f91e1613750c5d0af7e753d57332dc2397ac95d5afde4960",

@@ -22,6 +22,8 @@ npx control-glass sync-vendors
 | **Windsurf** | `.windsurfrules` | Automatically enforced by Windsurf Cascade agent |
 | **Google Antigravity** | `.agent/rules/` & `.agent/skills/`<br>`plugin.json` | Native plugin & skill integration (`/control-glass-mode`) |
 
+Both `init` and `sync-vendors` install `assets/logo.svg` with the bundled `plugin.json`. Rerun either command to restore a missing logo in an existing Control Glass installation. Existing logos and custom logo paths are preserved.
+
 ### What happens if a sync fails
 
 `npm run sync:vendors` and `control-glass sync-vendors` check the full set of destinations before publishing changes. Invalid MCP configuration, ambiguous managed markers, linked destinations or a conflicting local copy of a skill or agent stop the sync. Both commands exit with an error. Resolve the reported paths and retry. On a conflict, the library returns the conflict list with empty `generatedFiles` and `syncedTargets`. The vendor step runs before `init` creates its other files or lock.

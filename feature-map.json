@@ -132,6 +132,7 @@
       "tests": [
         "tests/multi-vendor.spec.ts",
         "tests/vendor-sync-transaction.spec.ts",
+        "tests/init-plugin-logo.spec.ts",
         "tests/init-gitignore.spec.ts",
         "tests/runtime-hardening.spec.ts",
         "tests/verification-inputs.spec.ts",

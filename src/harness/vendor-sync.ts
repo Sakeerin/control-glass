@@ -58,6 +58,14 @@ function mergeMcpConfig(original: string | undefined): string {
   } catch { throw new Error("Invalid mcp_config.json. Expected a JSON object with an optional mcpServers object."); }
 }
 
+const pluginLogo = "assets/logo.svg";
+const bundledPlugin = z.object({ name: z.literal("control-glass"), logo: z.literal(pluginLogo) });
+
+function usesBundledLogo(manifest: string): boolean {
+  try { return bundledPlugin.safeParse(JSON.parse(manifest.replace(/^\uFEFF/, ""))).success; }
+  catch { return false; }
+}
+
 export function planVendorConfigs(root: string, initialAgents: string) {
   const changes: VendorChange[] = [];
   const generated: string[] = [];
@@ -113,7 +121,12 @@ export function planVendorConfigs(root: string, initialAgents: string) {
   copyDirectory(path.join(packageRoot, "skills"), ".agent/skills");
   copyDirectory(path.join(packageRoot, "agents"), "agents");
   const plugin = readVendorFile(root, "plugin.json");
-  if (plugin.original === undefined) plan(plugin, fs.readFileSync(path.join(packageRoot, "plugin.json"), "utf8"));
+  const manifest = plugin.original ?? fs.readFileSync(path.join(packageRoot, "plugin.json"), "utf8");
+  if (plugin.original === undefined) plan(plugin, manifest);
+  if (usesBundledLogo(manifest)) {
+    const logo = readVendorFile(root, pluginLogo);
+    if (logo.original === undefined) plan(logo, fs.readFileSync(path.join(packageRoot, pluginLogo), "utf8"));
+  }
   return { changes, generated, conflicts };
 }
 
