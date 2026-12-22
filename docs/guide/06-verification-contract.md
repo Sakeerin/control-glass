@@ -69,6 +69,12 @@ control-glass diff --base origin/main --head HEAD
 
 CI sets `CONTROL_GLASS_BASE_REF` and `CONTROL_GLASS_HEAD_REF`. The classifier compares the merge base with the requested head and includes both paths of a rename. Local checks without an explicit range inspect staged, unstaged, and untracked changes. They do not infer a PR from the most recent commit.
 
+An explicit verification head must resolve to the checked-out commit with a clean Git index and working tree, including non-ignored untracked files. A mismatch (`HEAD_MISMATCH`) or pending changes (`DIRTY_TARGET_SNAPSHOT`) block configured commands. To inspect a historical range without checking it out, use `diff`. For the default GitHub Actions checkout, set `CONTROL_GLASS_HEAD_REF` to `github.sha`, including the synthetic merge commit on pull requests. Update older installed workflows that select the PR branch SHA.
+
+Evidence records the resolved `baseCommit`, `mergeBase`, `requestedHead`, initial `gitHead` and `workingTreeDirty`. A stable clean snapshot sets `snapshotVerified` and `verifiedHead`. Check `overallPassed` separately for gate outcomes. Local verification without an explicit head can exercise pending work and leaves `verifiedHead` null for dirty trees. A change in checkout, index or Git status between checks raises `GIT_SNAPSHOT_CHANGED`. These checks compare endpoints and do not isolate commands from concurrent writes.
+
+Formatting eligibility requires matching syntax across the relevant baseline, range head, staged blob and working file. Mode changes or unavailable staged content require review. Explicit file lists and historical ranges on a different checkout cannot authorize auto-merge.
+
 Range classification uses Git's three-dot comparison and a working-tree status query. Merge-base content lookup is deferred until a UI formatting assessment needs it; critical ranges require at most two Git subprocesses per classification. This avoids caching Git state across separate calls while reducing repeated process startup.
 
 Unavailable Git data blocks approval. Unregistered backend files receive at least Tier 1 even when changed alongside registered Tier 0 UI files. Critical contracts, verification code, policies, locks, and workflow changes require Tier 2. A Tier 0 classification alone does not authorize a merge; the full verification engine must supply successful gate results.

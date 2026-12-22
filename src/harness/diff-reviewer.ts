@@ -1,6 +1,7 @@
 import path from "node:path";
 import { loadFeatureMap } from "./project-config.js";
 import { readGit, readGitWorkingPaths, isDirectExecution } from "./runtime.js";
+import { effectiveRefs, matchesCheckout } from "./git-snapshot.js";
 import { assessUiChange, type UiDiffContext } from "./ui-change-review.js";
 
 export type ReviewTier = "Tier 0" | "Tier 1" | "Tier 2";
@@ -39,8 +40,8 @@ function readWorkingFiles(rootDir: string): { files: string[]; errors: string[] 
 
 function readChangedFiles(rootDir: string, options: DiffOptions): { files: string[]; errors: string[]; uiContext: UiDiffContext | null } {
   const useEnvironment = path.resolve(rootDir) === process.cwd();
-  const baseRef = options.baseRef ?? (useEnvironment ? process.env["CONTROL_GLASS_BASE_REF"] : undefined);
-  const headRef = options.headRef ?? (useEnvironment ? process.env["CONTROL_GLASS_HEAD_REF"] : undefined) ?? "HEAD";
+  const { baseRef, headRef: requested } = effectiveRefs(rootDir, options);
+  const headRef = requested ?? "HEAD";
   if (baseRef !== undefined) {
     if (baseRef.startsWith("-") || headRef.startsWith("-")) return { files: [], errors: ["INVALID_DIFF_REFERENCE"], uiContext: null };
     const diff = readGit(rootDir, ["diff", "--name-status", "-z", "--find-renames", baseRef + "..." + headRef, "--"]);
@@ -62,7 +63,7 @@ function readChangedFiles(rootDir: string, options: DiffOptions): { files: strin
     return { files: changedFiles, errors: working.errors, uiContext: { baseRef, headRef, workingFiles: working.files, changedFiles } };
   }
   if (useEnvironment && process.env["CI"] === "true") return { files: [], errors: ["CI_REQUIRES_EXPLICIT_BASE_REF"], uiContext: null };
-  if (options.headRef !== undefined || (useEnvironment && process.env["CONTROL_GLASS_HEAD_REF"] !== undefined)) return { files: [], errors: ["HEAD_REQUIRES_BASE_REF"], uiContext: null };
+  if (requested !== undefined) return { files: [], errors: ["HEAD_REQUIRES_BASE_REF"], uiContext: null };
   const working = readWorkingFiles(rootDir);
   return { ...working, uiContext: working.errors.length > 0 ? null : { baseRef: "HEAD", workingFiles: working.files, changedFiles: working.files } };
 }
@@ -77,7 +78,7 @@ export function analyzeDiffAndTier(rootDir: string = process.cwd(), explicitChan
   const requiresExpertReview = changes.errors.length > 0 || changedFiles.some(isCriticalPath);
   let highestTier: ReviewTier = requiresExpertReview ? "Tier 2" : "Tier 0";
   const impacted: DiffReviewReport["impactedFeatures"][number][] = [];
-  let verifiedUiFormatting = changedFiles.length > 0;
+  let verifiedUiFormatting = explicitChangedFiles === undefined && changedFiles.length > 0;
   for (const file of changedFiles) {
     const critical = isCriticalPath(file);
     const ui = /^(?:src\/ui|src\/components|components)\//.test(file);
@@ -98,6 +99,7 @@ export function analyzeDiffAndTier(rootDir: string = process.cwd(), explicitChan
     : highestTier === "Tier 2" ? "SENIOR / DOMAIN EXPERT REVIEW REQUIRED."
     : highestTier === "Tier 1" ? "TASK OWNER REVIEW REQUIRED."
     : !verifiedUiFormatting ? "REVIEW REQUIRED: UI formatting could not be verified from diff content."
+    : options.gatesPassed && changes.uiContext?.headRef !== undefined && !matchesCheckout(rootDir, changes.uiContext.headRef) ? "REVIEW REQUIRED: Historical head differs from checkout."
     : options.gatesPassed === true ? "AUTO-MERGE ELIGIBLE: All required gates passed for this low-risk diff."
     : "LOW-RISK CLASSIFICATION: All verification gates must pass before merge approval.";
   return { changedFiles, impactedFeatures: impacted, recommendedTier: highestTier, routingDecision, status, errors: changes.errors };

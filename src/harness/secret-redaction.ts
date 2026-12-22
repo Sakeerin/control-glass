@@ -20,7 +20,7 @@ export function redactedJson(value: unknown): string {
     if (typeof item !== "string") return item;
     if (["status", "ruleId", "category", "kind", "language", "tier", "recommendedTier"].includes(key)) return item;
     if (key === "runId" && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(item)) return item;
-    if (["sourceTreeHash", "gitHead"].includes(key) && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(item)) return item;
+    if (["sourceTreeHash", "gitHead", "baseCommit", "mergeBase", "requestedHead", "verifiedHead"].includes(key) && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(item)) return item;
     if (["schemaVersion", "nodeVersion", "toolVersion"].includes(key) && /^v?\d+\.\d+\.\d+$/.test(item)) return item;
     if (["timestamp", "generatedAt"].includes(key) && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(item)) return item;
     return redact(item);

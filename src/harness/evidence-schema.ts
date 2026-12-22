@@ -3,6 +3,7 @@ import { createRunId, REPORT_SCHEMA_VERSION } from "../core/operations/contracts
 import type { CommandGateResult, EmpiricalEvidenceArtifact } from "./control-glass.js";
 
 const count = z.number().int().nonnegative();
+const commit = z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/).nullable().optional();
 const strings = z.array(z.string());
 const status = z.enum(["passed", "failed", "skipped", "error"]);
 const tier = z.enum(["Tier 0", "Tier 1", "Tier 2"]);
@@ -31,7 +32,11 @@ const evidence = z.object({
     tddContractLock: z.object({ passed: z.boolean(), violations: strings }),
     unitAndContractTests: commandGate.extend({ summary: z.string() })
   }),
-  provenance: z.object({ gitHead: z.string().nullable(), sourceTreeHash: z.string(), nodeVersion: z.string(), toolVersion: z.string() }),
+  provenance: z.object({
+    gitHead: z.string().nullable(), sourceTreeHash: z.string(), nodeVersion: z.string(), toolVersion: z.string(),
+    baseCommit: commit, mergeBase: commit, requestedHead: commit, verifiedHead: commit,
+    workingTreeDirty: z.boolean().nullable().optional(), snapshotVerified: z.boolean().optional()
+  }),
   dependencyGraphSummary: z.object({ totalMappedFiles: count, unresolvedImportCount: count }),
   phase3Orchestration: z.object({ changedFiles: strings, impactedFeatures: z.array(z.object({ id: z.string(), name: z.string(), tier, riskReason: z.string() })), recommendedTier: tier, routingDecision: z.string(), status: z.enum(["known", "unavailable"]), errors: strings })
 });
@@ -55,6 +60,11 @@ export function parseEvidence(value: unknown): EmpiricalEvidenceArtifact {
   if (gates.duneAstLinter.violationCount !== gates.duneAstLinter.violations.length || gates.deslopEngine.issueCount !== gates.deslopEngine.issues.length || gates.safetyAndSecretGate.findingCount !== gates.safetyAndSecretGate.findings.length) throw new Error("INVALID_EVIDENCE_COUNTS");
   const diff = parsed.phase3Orchestration;
   const passed = Object.values(gates).every(gate => gate.passed) && parsed.errors.length === 0 && diff.status === "known";
+  const p = parsed.provenance;
+  if (p.snapshotVerified === true) {
+    if (!p.verifiedHead || p.verifiedHead !== p.gitHead || p.workingTreeDirty !== false ||
+      (p.requestedHead && (p.requestedHead !== p.verifiedHead || !p.baseCommit || !p.mergeBase))) throw new Error("INCONSISTENT_EVIDENCE");
+  } else if (p.verifiedHead || (passed && p.requestedHead)) throw new Error("INCONSISTENT_EVIDENCE");
   if (parsed.overallPassed !== passed || (passed && !/^[a-f0-9]{64}$/.test(parsed.provenance.sourceTreeHash)) ||
     (diff.status === "known") !== (diff.errors.length === 0) ||
     !consistentCommandGate(gates.typecheck) || !consistentCommandGate(gates.unitAndContractTests) ||

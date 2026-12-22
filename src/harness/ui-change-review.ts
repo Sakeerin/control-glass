@@ -41,12 +41,8 @@ export function assessUiChange(rootDir: string, file: string, context: UiDiffCon
     if (!mergeBase.ok) return "unavailable";
     baseRef = mergeBase.value.trim();
   }
-  const modeChanges = readGit(rootDir, ["diff", "--summary", baseRef, ...(context.headRef === undefined ? [] : [context.headRef]), "--", file]);
+  const modeChanges = readGit(rootDir, ["--literal-pathspecs", "diff", "--summary", baseRef, ...(context.headRef === undefined ? [] : [context.headRef]), "--", file]);
   if (!modeChanges.ok || modeChanges.value.trim().length > 0) return "logic";
-  if (context.headRef !== undefined && context.workingFiles.includes(file)) {
-    const workingModes = readGit(rootDir, ["diff", "--summary", "HEAD", "--", file]);
-    if (!workingModes.ok || workingModes.value.trim().length > 0) return "logic";
-  }
   const before = readGit(rootDir, ["show", baseRef + ":" + file]);
   if (!before.ok) return "logic";
   const versions: string[] = [before.value];
@@ -56,6 +52,13 @@ export function assessUiChange(rootDir: string, file: string, context: UiDiffCon
     versions.push(after.value);
   }
   if (context.workingFiles.includes(file)) {
+    for (const args of [["--cached", "HEAD"], []]) {
+      const modes = readGit(rootDir, ["--literal-pathspecs", "diff", "--summary", ...args, "--", file]);
+      if (!modes.ok || modes.value.length > 0) return "logic";
+    }
+    const staged = readGit(rootDir, ["show", ":0:" + file]);
+    if (!staged.ok) return "logic";
+    versions.push(staged.value);
     try {
       if (!fs.lstatSync(absolute).isFile()) return "logic";
       versions.push(fs.readFileSync(absolute, "utf8"));

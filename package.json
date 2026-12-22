@@ -42,7 +42,7 @@
     "guard:safety": "tsx src/harness/safety-gate.ts",
     "guard:tdd": "tsx src/harness/tdd-guard.ts",
     "test": "vitest run --maxWorkers=3",
-    "verify": "tsx src/harness/control-glass.ts",
+    "verify": "tsx src/harness/cli.ts verify",
     "review:diff": "tsx src/harness/diff-reviewer.ts",
     "lock:tests": "tsx src/harness/tdd-guard.ts --update-lock --phase=spec-freeze",
     "cli": "tsx src/harness/cli.ts",

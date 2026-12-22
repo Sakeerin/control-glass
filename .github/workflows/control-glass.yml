@@ -9,7 +9,7 @@ permissions:
   contents: read
 env:
   CONTROL_GLASS_BASE_REF: ${{ github.event.pull_request.base.sha || github.event.before }}
-  CONTROL_GLASS_HEAD_REF: ${{ github.event.pull_request.head.sha || github.sha }}
+  CONTROL_GLASS_HEAD_REF: ${{ github.sha }}
   CONTROL_GLASS_APPROVED_LOCK_SHA256: ${{ vars.CONTROL_GLASS_APPROVED_LOCK_SHA256 }}
 jobs:
   verify:

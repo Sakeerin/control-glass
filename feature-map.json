@@ -62,7 +62,7 @@
       "riskReason": "Publishes redacted reports, checks outcome consistency, indexes historical summaries and audits complete records.",
       "entrypoints": ["src/harness/control-glass.ts", "src/harness/evidence-history.ts", "src/harness/evidence-schema.ts", "src/harness/artifact-writer.ts", "src/harness/secret-redaction.ts", "src/harness/cli.ts", "src/harness/mcp-server.ts"],
       "contracts": ["src/core/operations/contracts.ts"],
-      "tests": ["tests/evidence-history.spec.ts", "tests/go-syntax-gate.spec.ts", "tests/history-compare-and-changed-preview.spec.ts", "tests/cli-deslop-evidence-regressions.spec.ts", "tests/post-review.spec.ts", "tests/operational-fixtures.contract.ts"],
+      "tests": ["tests/evidence-history.spec.ts", "tests/git-snapshot.spec.ts", "tests/go-syntax-gate.spec.ts", "tests/history-compare-and-changed-preview.spec.ts", "tests/cli-deslop-evidence-regressions.spec.ts", "tests/post-review.spec.ts", "tests/operational-fixtures.contract.ts"],
       "domOrUiSelectors": [],
       "verificationCommand": "npm run verify"
     },
@@ -79,6 +79,7 @@
         "src/harness/safety-gate.ts",
         "src/harness/diff-reviewer.ts",
         "src/harness/ui-change-review.ts",
+        "src/harness/git-snapshot.ts",
         "src/harness/auto-mapper.ts",
         "src/harness/bench.ts",
         "src/harness/cli.ts",
@@ -101,6 +102,7 @@
       ],
       "tests": [
         "tests/harness-guardrails.spec.ts",
+        "tests/git-snapshot.spec.ts",
         "tests/init-gitignore.spec.ts",
         "tests/go-syntax-gate.spec.ts",
         "tests/runtime-hardening.spec.ts",
