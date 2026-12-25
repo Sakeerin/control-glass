@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
-const IGNORED_DIRECTORIES = new Set([
+export const IGNORED_DIRECTORIES: ReadonlySet<string> = new Set([
   ".git", "node_modules", "dist", "vendor", ".venv", "venv", "__pycache__",
   ".control-glass", "coverage", ".next", ".nuxt", ".cache", ".mypy_cache", ".pytest_cache", ".ruff_cache", ".tox"
 ]);

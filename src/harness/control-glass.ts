@@ -14,6 +14,7 @@ import { loadCommandConfig } from "./project-config.js";
 import { collectProvenanceFiles } from "./file-inventory.js";
 import { isDirectExecution } from "./runtime.js";
 import { beginVerification } from "./git-snapshot.js";
+import { startVerificationMonitor } from "./verification-monitor.js";
 import { createSecretRedactor, redactReportStrings } from "./secret-redaction.js";
 import { persistEvidence } from "./evidence-history.js";
 import { createRunId, REPORT_SCHEMA_VERSION, type RunId } from "../core/operations/contracts.js";
@@ -153,14 +154,16 @@ export function runControlGlass(rootDir: string = process.cwd(), options: Contro
   const started = performance.now();
   const runId = createRunId(crypto.randomUUID());
   if (!runId.ok) throw new Error("INVALID_RUN_ID");
+  const errors: string[] = [];
+  const finishMonitor = attempt(() => startVerificationMonitor(rootDir), null, errors, "Verification monitor");
   const snapshot = beginVerification(rootDir, options);
-  const errors = [...snapshot.errors];
+  errors.push(...snapshot.errors);
   const initialSourceHash = attempt(() => hashProjectSource(rootDir), "unavailable", errors, "Initial source provenance");
   const config = attempt(() => loadCommandConfig(rootDir), { timeoutMs: 120_000 }, errors, "configuration");
   const detectedLanguages = attempt(() => detectProjectLanguages(rootDir), [], errors, "language detection");
   const commands = attempt(() => resolvePolyglotGateCommands(rootDir), { staticCheckCommands: [], testCommands: [] }, errors, "command resolution");
   const safety = attempt(() => runSafetyGate(rootDir), { passed: false, scannedFiles: 0, findings: [] }, errors, "Safety");
-  const canExecute = safety.passed && snapshot.errors.length === 0;
+  const canExecute = safety.passed && snapshot.errors.length === 0 && finishMonitor !== null;
   const blockedCommands: CommandGateResult = { passed: false, status: "error", output: safety.passed ? "Command execution blocked by Git snapshot validation." : "Command execution blocked by the safety gate.", commands: [] };
   const typecheck = canExecute ? runCommands(rootDir, commands.staticCheckCommands, config.timeoutMs) : blockedCommands;
   const dune = attempt(() => runDuneLinter(rootDir), { passed: false, checkedFiles: 0, violations: [] }, errors, "Dune");
@@ -168,9 +171,13 @@ export function runControlGlass(rootDir: string = process.cwd(), options: Contro
   const tdd = attempt(() => verifyTddLock(rootDir, snapshot.pinned), { passed: false, violations: ["TDD gate failed unexpectedly."] }, errors, "TDD");
   const tests = canExecute ? runCommands(rootDir, commands.testCommands, config.timeoutMs) : blockedCommands;
   const sourceTreeHash = attempt(() => hashProjectSource(rootDir), "unavailable", errors, "Source provenance");
-  if (sourceTreeHash !== initialSourceHash) errors.push("SOURCE_CHANGED_DURING_VERIFICATION");
   const result = snapshot.finish(sourceTreeHash !== "unavailable" && sourceTreeHash === initialSourceHash);
-  if (result.changed) errors.push("GIT_SNAPSHOT_CHANGED");
+  const observed = finishMonitor && attempt(finishMonitor, null, errors, "Verification monitor");
+  if (!observed?.reliable) errors.push("VERIFICATION_MONITOR_UNAVAILABLE");
+  if (observed?.sourceChanged || sourceTreeHash !== initialSourceHash) errors.push("SOURCE_CHANGED_DURING_VERIFICATION");
+  if (observed?.gitChanged || result.changed) errors.push("GIT_SNAPSHOT_CHANGED");
+  const provenance = observed?.reliable && !observed.sourceChanged && !observed.gitChanged
+    ? result.provenance : { ...result.provenance, snapshotVerified: false, verifiedHead: null };
   const graph = attempt(() => buildDependencyGraph(rootDir), { totalFiles: 0, generatedAt: new Date().toISOString(), nodes: {}, unresolvedImports: [] }, errors, "Dependency mapping");
   const gatesPassed = typecheck.passed && dune.passed && deslop.passed && safety.passed && tdd.passed && tests.passed && errors.length === 0;
   const diff = analyzeDiffAndTier(rootDir, undefined, { ...snapshot.pinned, gatesPassed });
@@ -179,7 +186,7 @@ export function runControlGlass(rootDir: string = process.cwd(), options: Contro
     timestamp: new Date().toISOString(), durationMs: Math.round(performance.now() - started), detectedLanguages,
     overallPassed: gatesPassed && diff.status === "known" && errors.length === 0, errors,
     gates: { typecheck, duneAstLinter: { ...dune, violationCount: dune.violations.length }, deslopEngine: { ...deslop, issueCount: deslop.issues.length }, safetyAndSecretGate: { ...safety, findingCount: safety.findings.length }, tddContractLock: tdd, unitAndContractTests: { ...tests, summary: tests.passed ? "All configured test commands passed." : tests.output } },
-    provenance: { ...result.provenance, sourceTreeHash, nodeVersion: process.version, toolVersion: "3.0.0" },
+    provenance: { ...provenance, sourceTreeHash, nodeVersion: process.version, toolVersion: "3.0.0" },
     dependencyGraphSummary: { totalMappedFiles: graph.totalFiles, unresolvedImportCount: graph.unresolvedImports.length }, phase3Orchestration: diff
   });
   persistEvidence(rootDir, artifact);

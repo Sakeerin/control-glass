@@ -80,6 +80,8 @@
         "src/harness/diff-reviewer.ts",
         "src/harness/ui-change-review.ts",
         "src/harness/git-snapshot.ts",
+        "src/harness/verification-monitor.ts",
+        "src/harness/verification-watch.mjs",
         "src/harness/auto-mapper.ts",
         "src/harness/bench.ts",
         "src/harness/cli.ts",
@@ -103,6 +105,7 @@
       "tests": [
         "tests/harness-guardrails.spec.ts",
         "tests/git-snapshot.spec.ts",
+        "tests/transient-verification.spec.ts",
         "tests/init-gitignore.spec.ts",
         "tests/go-syntax-gate.spec.ts",
         "tests/runtime-hardening.spec.ts",
