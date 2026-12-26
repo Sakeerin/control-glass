@@ -23,6 +23,12 @@ export function matchesCheckout(rootDir: string, ref: string): boolean {
   return head !== null && head === resolveCommit(rootDir, ref);
 }
 
+export function indexFlagError(rootDir: string): "GIT_INDEX_FLAGS_UNSAFE" | "GIT_INDEX_FLAGS_UNAVAILABLE" | null {
+  const list = readGit(rootDir, ["--no-optional-locks", "ls-files", "-v", "-z", "--full-name", "--", ":/"]);
+  if (!list.ok) return "GIT_INDEX_FLAGS_UNAVAILABLE";
+  return /(?:^|\0)[a-zS] /.test(list.value) ? "GIT_INDEX_FLAGS_UNSAFE" : null;
+}
+
 function readSnapshot(rootDir: string) {
   const status = readGit(rootDir, ["--no-optional-locks", "status", "--porcelain=v2", "--branch", "--no-renames", "--ignore-submodules=none", "--untracked-files=all", "-z"]);
   if (!status.ok) return null;
@@ -35,6 +41,7 @@ function readSnapshot(rootDir: string) {
 
 export function beginVerification(rootDir: string, options: DiffOptions) {
   const { baseRef, headRef } = effectiveRefs(rootDir, options);
+  const flagError = indexFlagError(rootDir);
   const initial = readSnapshot(rootDir);
   const gitHead = initial?.head ?? null;
   const baseCommit = baseRef === undefined ? null : resolveCommit(rootDir, baseRef);
@@ -43,6 +50,7 @@ export function beginVerification(rootDir: string, options: DiffOptions) {
   const ancestor = baseCommit && target ? readGit(rootDir, ["merge-base", baseCommit, target]) : null;
   const mergeBase = ancestor?.ok ? ancestor.value.trim() : null;
   const errors: string[] = [];
+  if (flagError) errors.push(flagError);
   if (!initial) errors.push("GIT_SNAPSHOT_UNAVAILABLE");
   if (headRef !== undefined) {
     if (baseRef === undefined) errors.push("HEAD_REQUIRES_BASE_REF");
@@ -57,13 +65,15 @@ export function beginVerification(rootDir: string, options: DiffOptions) {
   };
   function finish(sourceStable: boolean) {
     const final = readSnapshot(rootDir);
-    const changed = initial?.head !== final?.head || initial?.state !== final?.state ||
+    const finalFlagError = indexFlagError(rootDir);
+    const changed = flagError !== finalFlagError || initial?.head !== final?.head || initial?.state !== final?.state ||
       (headRef !== undefined && requestedHead !== resolveCommit(rootDir, headRef));
     const snapshotVerified = !!initial && !initial.dirty && !changed && sourceStable && errors.length === 0;
     return {
       changed,
+      finalFlagError,
       provenance: { gitHead, baseCommit, mergeBase, requestedHead, verifiedHead: snapshotVerified ? gitHead : null,
-        workingTreeDirty: initial?.dirty ?? null, snapshotVerified }
+        workingTreeDirty: flagError ? null : initial?.dirty ?? null, snapshotVerified }
     };
   }
   return { errors, pinned, finish };

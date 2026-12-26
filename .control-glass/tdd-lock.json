@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-25T02:18:16.290Z",
+  "updatedAt": "2026-12-26T08:05:12.209Z",
   "files": {
     "src/core/contracts.ts": "b4a7079cd58b8ac815dce0dd338ce02d8d48e2b7407e541bbfe602a57d91aef5",
     "src/core/operations/contracts.ts": "9c4965d68bbf90436d999595b7260ed8a1c43c90b86e11738efff1523e4d0cff",
@@ -26,6 +26,7 @@
     "tests/provenance-coverage.spec.ts": "b27cdfee64bde1288d4d48157999c370ab0b786f503b4da9831a2c0030c6f8e9",
     "tests/review-fixtures.contract.ts": "c8a024ac26fdd9bedf2bd9dfbf2aee8e58bf28e490bd782463f924cdc19ef4a4",
     "tests/runtime-hardening.spec.ts": "934aea48b6acda04dbcf50e453173160c238b12dafa69dd6dc1f05d7eeb5682b",
+    "tests/snapshot-inputs.spec.ts": "3366545b8f9b0535505d473b233bb2fced9bc4a33344e890d4953ecee30bcf21",
     "tests/transient-verification.spec.ts": "279813ef7361d3aef2402cb4421be057e27afaba5919244bd9d986f424c0e0fe",
     "tests/vendor-sync-transaction.spec.ts": "c646c3d65d2e2ea071558f160c30dd9d8ce87f30979e4c33adcab542f3178756",
     "tests/verification-inputs.spec.ts": "f46b32c0f60b34ce0f5574d8bbc44e6a505c19a5a0df70233f099296555ae735"

@@ -1,7 +1,7 @@
 import path from "node:path";
 import { loadFeatureMap } from "./project-config.js";
 import { readGit, readGitWorkingPaths, isDirectExecution } from "./runtime.js";
-import { effectiveRefs, matchesCheckout } from "./git-snapshot.js";
+import { effectiveRefs, indexFlagError, matchesCheckout } from "./git-snapshot.js";
 import { assessUiChange, type UiDiffContext } from "./ui-change-review.js";
 
 export type ReviewTier = "Tier 0" | "Tier 1" | "Tier 2";
@@ -92,6 +92,13 @@ export function analyzeDiffAndTier(rootDir: string = process.cwd(), explicitChan
       if (TIER_WEIGHT[feature.tier] > TIER_WEIGHT[fileTier]) fileTier = feature.tier;
     }
     if (TIER_WEIGHT[fileTier] > TIER_WEIGHT[highestTier]) highestTier = fileTier;
+  }
+  if (verifiedUiFormatting && highestTier === "Tier 0" && options.gatesPassed === true) {
+    const flagError = indexFlagError(rootDir);
+    if (flagError) {
+      changes.errors.push(flagError);
+      highestTier = "Tier 2";
+    }
   }
   const status = changes.errors.length === 0 ? "known" : "unavailable";
   const routingDecision = status === "unavailable" ? "REVIEW BLOCKED: Diff or feature configuration is unavailable."

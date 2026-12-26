@@ -106,6 +106,7 @@
         "tests/harness-guardrails.spec.ts",
         "tests/git-snapshot.spec.ts",
         "tests/transient-verification.spec.ts",
+        "tests/snapshot-inputs.spec.ts",
         "tests/init-gitignore.spec.ts",
         "tests/go-syntax-gate.spec.ts",
         "tests/runtime-hardening.spec.ts",

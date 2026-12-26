@@ -20,15 +20,28 @@ function observe(directory, handle) {
 }
 
 function watchSources(directory) {
+  const knownEntries = new Map();
   observe(directory, (event, name) => {
-    if (ignored.has(name)) {
-      if (event === "rename" && directory === root && name === ".control-glass") Atomics.store(state, 1, 1);
-      return;
+    if (name === ".git") return;
+    const lockDirectoryChanged = event === "rename" && directory === root && name === ".control-glass";
+    if (ignored.has(name) && knownEntries.get(name) !== "file" && !lockDirectoryChanged) {
+      try {
+        const entry = fs.lstatSync(path.join(directory, name), { throwIfNoEntry: false });
+        if (entry?.isDirectory() || entry?.isSymbolicLink()) {
+          knownEntries.set(name, "excluded");
+          return;
+        }
+        if (!entry && knownEntries.delete(name)) return;
+      } catch {
+        fail();
+      }
     }
     Atomics.store(state, 1, 1);
   });
   for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
-    if (entry.isDirectory() && !ignored.has(entry.name)) watchSources(path.join(directory, entry.name));
+    if (ignored.has(entry.name)) {
+      knownEntries.set(entry.name, entry.isDirectory() || entry.isSymbolicLink() ? "excluded" : "file");
+    } else if (entry.isDirectory()) watchSources(path.join(directory, entry.name));
   }
 }
 

@@ -172,6 +172,7 @@ export function runControlGlass(rootDir: string = process.cwd(), options: Contro
   const tests = canExecute ? runCommands(rootDir, commands.testCommands, config.timeoutMs) : blockedCommands;
   const sourceTreeHash = attempt(() => hashProjectSource(rootDir), "unavailable", errors, "Source provenance");
   const result = snapshot.finish(sourceTreeHash !== "unavailable" && sourceTreeHash === initialSourceHash);
+  if (result.finalFlagError && !errors.includes(result.finalFlagError)) errors.push(result.finalFlagError);
   const observed = finishMonitor && attempt(finishMonitor, null, errors, "Verification monitor");
   if (!observed?.reliable) errors.push("VERIFICATION_MONITOR_UNAVAILABLE");
   if (observed?.sourceChanged || sourceTreeHash !== initialSourceHash) errors.push("SOURCE_CHANGED_DURING_VERIFICATION");
