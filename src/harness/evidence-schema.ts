@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { createRunId, REPORT_SCHEMA_VERSION } from "../core/operations/contracts.js";
 import type { CommandGateResult, EmpiricalEvidenceArtifact } from "./control-glass.js";
+import { consistentRouting } from "./review-policy.js";
 
 const count = z.number().int().nonnegative();
 const commit = z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/).nullable().optional();
@@ -65,7 +66,7 @@ export function parseEvidence(value: unknown): EmpiricalEvidenceArtifact {
     if (!p.verifiedHead || p.verifiedHead !== p.gitHead || p.workingTreeDirty !== false ||
       (p.requestedHead && (p.requestedHead !== p.verifiedHead || !p.baseCommit || !p.mergeBase))) throw new Error("INCONSISTENT_EVIDENCE");
   } else if (p.verifiedHead || (passed && p.requestedHead)) throw new Error("INCONSISTENT_EVIDENCE");
-  if (parsed.overallPassed !== passed || (passed && !/^[a-f0-9]{64}$/.test(parsed.provenance.sourceTreeHash)) ||
+  if (parsed.overallPassed !== passed || !consistentRouting(parsed) || (passed && !/^[a-f0-9]{64}$/.test(parsed.provenance.sourceTreeHash)) ||
     (diff.status === "known") !== (diff.errors.length === 0) ||
     !consistentCommandGate(gates.typecheck) || !consistentCommandGate(gates.unitAndContractTests) ||
     (gates.duneAstLinter.passed && gates.duneAstLinter.violationCount > 0) ||

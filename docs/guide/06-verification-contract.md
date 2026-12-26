@@ -81,6 +81,10 @@ Verification fails with `VERIFICATION_MONITOR_UNAVAILABLE` if the watcher cannot
 
 Formatting eligibility requires matching syntax across the relevant baseline, range head, staged blob and working file. Mode changes or unavailable staged content require review. Explicit file lists and historical ranges on a different checkout cannot authorize auto-merge.
 
+Local verification can mark staged, unstaged or base-only UI formatting changes eligible when every gate passes. This decision covers the checked inputs. A dirty working tree retains `snapshotVerified: false` and `verifiedHead: null`. To check a specific commit, supply both `--base` and `--head` on a clean checkout.
+
+Control Glass checks the review decision before publishing evidence and when reading a full record. Tier 1 requires owner review and Tier 2 requires expert review. A blocked diff, empty change list, failed gate or higher-risk impacted feature cannot support automatic approval. Legacy manual reviews remain readable. Older automatic approvals missing snapshot context require fresh verification. Use `history audit` to check all stored records. This checks internal consistency without replaying historical source analysis or authenticating the record's origin.
+
 Range classification uses Git's three-dot comparison and a working-tree status query. Merge-base content lookup is deferred until a UI formatting assessment needs it; critical ranges require at most two Git subprocesses per classification. This avoids caching Git state across separate calls while reducing repeated process startup.
 
 Unavailable Git data blocks approval. Unregistered backend files receive at least Tier 1 even when changed alongside registered Tier 0 UI files. Critical contracts, verification code, policies, locks, and workflow changes require Tier 2. A Tier 0 classification alone does not authorize a merge; the full verification engine must supply successful gate results.

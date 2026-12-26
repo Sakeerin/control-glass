@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-26T08:05:12.209Z",
+  "updatedAt": "2026-12-26T08:55:05.356Z",
   "files": {
     "src/core/contracts.ts": "b4a7079cd58b8ac815dce0dd338ce02d8d48e2b7407e541bbfe602a57d91aef5",
     "src/core/operations/contracts.ts": "9c4965d68bbf90436d999595b7260ed8a1c43c90b86e11738efff1523e4d0cff",
@@ -12,6 +12,7 @@
     "tests/diff-paths.spec.ts": "7b240645cc12b32ced2a5b3c9d11af3ea6b430355515f79317d4d78309103088",
     "tests/doctor.spec.ts": "7cafe58b038860131f672de953f9b497cfd0de40734dfaf3bdc0f952cdb988be",
     "tests/evidence-history.spec.ts": "dcc9400ba74c05d5478d86a0c62928f8e364a01386e9fafdbe40210bd613ac37",
+    "tests/evidence-routing.spec.ts": "bd3b06c7c9057341c3b0657a93aa2c3b520b190941cda33090e2ea65217537b7",
     "tests/git-snapshot.spec.ts": "858d381358cd1616638a3b343595f3b4b7c7253acbdb0e4d9ef10d45c95b879c",
     "tests/go-syntax-gate.spec.ts": "332a778dc9c5c89b112e34bfcd883e30426b8736666dfd62fd7bf8975b434657",
     "tests/harness-guardrails.spec.ts": "4a94f32b86cec12001089dc857bfd065ca71b320a8e10e61f7c626993aa15737",

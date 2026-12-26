@@ -1,4 +1,7 @@
 import { SECRET_TOKEN_PATTERN, PRIVATE_KEY_BLOCK_PATTERN } from "./secret-patterns.js";
+import { ROUTING } from "./review-policy.js";
+
+const routingLabels: ReadonlySet<string> = new Set(Object.values(ROUTING));
 
 export function createSecretRedactor(env: NodeJS.ProcessEnv = process.env): (text: string) => string {
   const values = [...new Set(Object.entries(env)
@@ -18,6 +21,7 @@ export function redactedJson(value: unknown): string {
     if (key === "detectedLanguages" && Array.isArray(item) && item.every(language => typeof language === "string" && ["typescript", "python", "go", "php"].includes(language))) languageArrays.add(item);
     if (Array.isArray(this) && languageArrays.has(this)) return item;
     if (typeof item !== "string") return item;
+    if (key === "routingDecision" && routingLabels.has(item)) return item;
     if (["status", "ruleId", "category", "kind", "language", "tier", "recommendedTier"].includes(key)) return item;
     if (key === "runId" && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(item)) return item;
     if (["sourceTreeHash", "gitHead", "baseCommit", "mergeBase", "requestedHead", "verifiedHead"].includes(key) && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(item)) return item;

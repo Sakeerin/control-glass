@@ -65,11 +65,10 @@ function safePath(rootDir: string, ...parts: string[]): string {
   return current;
 }
 
-export function persistEvidence(rootDir: string, artifact: EmpiricalEvidenceArtifact): void {
-  const parsed = createRunId(artifact.runId);
-  if (!parsed.ok) throw new Error("INVALID_RUN_ID");
+export function persistEvidence(rootDir: string, input: EmpiricalEvidenceArtifact): void {
+  const artifact = parseEvidence(input);
   const directory = safePath(rootDir, "evidence");
-  const record = safePath(rootDir, "evidence", parsed.value + ".json");
+  const record = safePath(rootDir, "evidence", artifact.runId + ".json");
   const latest = safePath(rootDir, "evidence-latest.json");
   fs.mkdirSync(directory, { recursive: true });
   writeJsonArtifact(record, artifact, { exclusive: true, maxBytes: MAX_EVIDENCE_BYTES });

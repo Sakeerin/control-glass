@@ -3,6 +3,7 @@ import { loadFeatureMap } from "./project-config.js";
 import { readGit, readGitWorkingPaths, isDirectExecution } from "./runtime.js";
 import { effectiveRefs, indexFlagError, matchesCheckout } from "./git-snapshot.js";
 import { assessUiChange, type UiDiffContext } from "./ui-change-review.js";
+import { isCriticalPath, ROUTING, TIER_WEIGHT, UI_PATH } from "./review-policy.js";
 
 export type ReviewTier = "Tier 0" | "Tier 1" | "Tier 2";
 export interface FeatureEntry {
@@ -26,11 +27,6 @@ export interface DiffReviewReport {
   readonly routingDecision: string;
   readonly status: "known" | "unavailable";
   readonly errors: readonly string[];
-}
-const TIER_WEIGHT: Record<ReviewTier, number> = { "Tier 0": 0, "Tier 1": 1, "Tier 2": 2 };
-
-function isCriticalPath(file: string): boolean {
-  return /^src\/(?:core|Core|harness)\//.test(file) || /(?:^|\/)contracts\.(?:ts|py|go)$/i.test(file) || file.endsWith("/Contracts.php") || file === ".control-glass/tdd-lock.json" || ["feature-map.json", "control-glass.config.json", "AGENTS.md", "package.json", "package-lock.json", "tsconfig.json", "tsconfig.build.json"].includes(file) || file.startsWith(".github/workflows/");
 }
 
 function readWorkingFiles(rootDir: string): { files: string[]; errors: string[] } {
@@ -81,7 +77,7 @@ export function analyzeDiffAndTier(rootDir: string = process.cwd(), explicitChan
   let verifiedUiFormatting = explicitChangedFiles === undefined && changedFiles.length > 0;
   for (const file of changedFiles) {
     const critical = isCriticalPath(file);
-    const ui = /^(?:src\/ui|src\/components|components)\//.test(file);
+    const ui = UI_PATH.test(file);
     const uiChange: ReturnType<typeof assessUiChange> = ui && !requiresExpertReview ? assessUiChange(rootDir, file, changes.uiContext) : "unavailable";
     const advisoryUi = explicitChangedFiles !== undefined && uiChange === "unavailable";
     if (!ui || uiChange !== "formatting") verifiedUiFormatting = false;
@@ -101,14 +97,13 @@ export function analyzeDiffAndTier(rootDir: string = process.cwd(), explicitChan
     }
   }
   const status = changes.errors.length === 0 ? "known" : "unavailable";
-  const routingDecision = status === "unavailable" ? "REVIEW BLOCKED: Diff or feature configuration is unavailable."
-    : changedFiles.length === 0 ? "NO CHANGES: No merge approval was issued."
-    : highestTier === "Tier 2" ? "SENIOR / DOMAIN EXPERT REVIEW REQUIRED."
-    : highestTier === "Tier 1" ? "TASK OWNER REVIEW REQUIRED."
-    : !verifiedUiFormatting ? "REVIEW REQUIRED: UI formatting could not be verified from diff content."
-    : options.gatesPassed && changes.uiContext?.headRef !== undefined && !matchesCheckout(rootDir, changes.uiContext.headRef) ? "REVIEW REQUIRED: Historical head differs from checkout."
-    : options.gatesPassed === true ? "AUTO-MERGE ELIGIBLE: All required gates passed for this low-risk diff."
-    : "LOW-RISK CLASSIFICATION: All verification gates must pass before merge approval.";
+  const routingDecision = status === "unavailable" ? ROUTING.blocked
+    : changedFiles.length === 0 ? ROUTING.unchanged
+    : highestTier === "Tier 2" ? ROUTING.expert
+    : highestTier === "Tier 1" ? ROUTING.owner
+    : !verifiedUiFormatting ? ROUTING.unverified
+    : options.gatesPassed && changes.uiContext?.headRef !== undefined && !matchesCheckout(rootDir, changes.uiContext.headRef) ? ROUTING.historical
+    : options.gatesPassed === true ? ROUTING.eligible : ROUTING.pending;
   return { changedFiles, impactedFeatures: impacted, recommendedTier: highestTier, routingDecision, status, errors: changes.errors };
 }
 
